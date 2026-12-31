@@ -415,7 +415,7 @@ describe("publication refusals", () => {
     expect(result.error).toMatch(/origin/);
   });
 
-  test("refuses an unset git identity before committing", async () => {
+  test("refuses an empty git identity before committing", async () => {
     const root = realpathSync(await mkdtemp(path.join(tmpdir(), "forge-github-cli-")));
     trackRepo(root);
     git(root, "init");
@@ -431,6 +431,9 @@ describe("publication refusals", () => {
       "-m",
       "initial",
     );
+    // Empty local values shadow host-wide Git identity settings as well as HOME.
+    git(root, "config", "--local", "user.name", "");
+    git(root, "config", "--local", "user.email", "");
     const worktree = await createIsolatedWorktree(root, "wt-no-identity");
     cleanup.push(async () => removeIsolatedWorktree(worktree).catch(() => undefined));
     writeFileSync(path.join(worktree.root, "note.txt"), "changed\n");

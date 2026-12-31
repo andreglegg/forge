@@ -311,5 +311,6 @@ function rate(chars: number, seconds: number): number {
  */
 function elapsed(from: number, to: number): number {
   const delta = (to - from) / 1000;
-  return delta > 0 ? delta : 0;
+  if (delta > 0) return delta;
+  return 0;
 }
