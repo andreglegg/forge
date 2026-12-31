@@ -1,14 +1,7 @@
 import type { VerificationReport, VerificationRun } from "./verify.js";
 
 export type FailureClass =
-  | "syntax"
-  | "type"
-  | "test"
-  | "timeout"
-  | "toolchain"
-  | "infrastructure"
-  | "flaky"
-  | "unknown";
+  "syntax" | "type" | "test" | "timeout" | "toolchain" | "infrastructure" | "flaky" | "unknown";
 
 export interface ClassifiedFailure {
   readonly class: FailureClass;

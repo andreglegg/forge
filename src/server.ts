@@ -59,8 +59,7 @@ type ServeRequest =
   | { readonly type: "shutdown" };
 
 type ParsedRequest =
-  | { readonly request: ServeRequest }
-  | { readonly error: string; readonly message: string };
+  { readonly request: ServeRequest } | { readonly error: string; readonly message: string };
 
 /** Deterministic and closed: anything outside the vocabulary is refused, not repaired. */
 function parseRequest(line: string): ParsedRequest {
