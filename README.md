@@ -139,7 +139,7 @@ forge init                create an idempotent forge.json
 forge config --json       resolved configuration
 forge profiles            list named local-model profiles
 forge update              force an npm update check for global installs
-forge continue [id]       reopen interactive chat with retained history
+forge continue [id]       recover recorded request facts; no action replay
 forge replay              score the decoder on everything recorded here
 forge sessions            what has been run here
 forge show <id>           replay a recorded session

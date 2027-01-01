@@ -58,6 +58,8 @@ export interface SessionSummary {
   readonly committed: number;
   readonly finished: boolean;
   readonly ok: boolean;
+  readonly verification: RecordedVerification;
+  readonly validHistory: boolean;
 }
 
 export function isSessionId(id: string): boolean {
@@ -162,6 +164,171 @@ export function parseJournal(text: string): Journal | null {
     journal.append(event);
   }
   return journal;
+}
+
+/**
+ * Recovery is not action replay. The journal is the authoritative record of
+ * observed effects; raw model traces can include an unsubmitted edit or an
+ * earlier request (older interactive builds reused a trace filename).
+ * Deliberately omit raw proposals, approval previews, command arguments,
+ * model text and tool outputs: they may contain file contents or credentials.
+ * Fresh reads/verification in a new run establish the current repository state.
+ */
+export interface SessionRecovery {
+  readonly turns: number;
+  readonly notice: string;
+  readonly context: string;
+}
+
+export type RecordedVerification = "not-recorded" | "pending" | "passed" | "failed";
+
+export function recordedVerification(journal: Journal): RecordedVerification {
+  let verification: RecordedVerification = "not-recorded";
+  for (const event of journal.all()) {
+    if (event.type === "run.reopened") verification = "not-recorded";
+    else if (event.type === "verification.started") verification = "pending";
+    else if (event.type === "verification.finished")
+      verification =
+        verification === "pending" ? (event.passed === true ? "passed" : "failed") : "not-recorded";
+  }
+  return verification;
+}
+
+function hasSingleRequest(journal: Journal): boolean {
+  const events = journal.all();
+  return (
+    events[0]?.type === "run.started" &&
+    typeof events[0].task === "string" &&
+    !events.some(
+      (event, index) =>
+        (index > 0 && event.type === "run.started") ||
+        !Number.isSafeInteger(event.seq) ||
+        (index > 0 && event.seq <= (events[index - 1]?.seq ?? 0)),
+    )
+  );
+}
+
+export function sessionRecovery(journal: Journal): SessionRecovery | null {
+  const events = journal.all();
+  const start = events[0];
+  if (!hasSingleRequest(journal) || start?.type !== "run.started") return null; // A mixed legacy append cannot be safely assigned to one request.
+
+  const state = replay(journal);
+  let turn = 0;
+  const verification = recordedVerification(journal);
+  const actions = new Map<string, { id: string; turn: number; kind: string; status: string }>();
+  const committed: string[] = [];
+  const id = (value: unknown): string =>
+    typeof value === "string" ? value.slice(0, 80) : "unknown";
+  const keyFor = (value: unknown): string => `${turn}:${id(value)}`;
+  const safePath = (value: unknown): string => {
+    if (
+      typeof value !== "string" ||
+      path.isAbsolute(value) ||
+      /^[A-Za-z]:|^\\/.test(value) ||
+      value.split(/[\\/]/).includes("..")
+    )
+      return "(path omitted)";
+    return JSON.stringify(value.slice(0, 160));
+  };
+  for (const event of events) {
+    switch (event.type) {
+      case "turn.started":
+        turn = event.turn;
+        break;
+      case "action.proposed": {
+        const proposal = event.proposal;
+        const kind =
+          proposal?.kind === "edit"
+            ? "edit"
+            : proposal?.kind === "call"
+              ? `tool:${id(proposal.tool)}`
+              : "action";
+        actions.set(keyFor(event.id), {
+          id: id(event.id),
+          turn,
+          kind,
+          status: "proposed; no outcome recorded",
+        });
+        break;
+      }
+      case "approval.requested": {
+        const action = actions.get(keyFor(event.id));
+        if (action) action.status = "approval pending; not reusable";
+        break;
+      }
+      case "approval.resolved": {
+        const action = actions.get(keyFor(event.id));
+        if (action)
+          action.status =
+            event.decision === "deny" ? "denied" : "approval recorded; outcome not recorded";
+        break;
+      }
+      case "action.started": {
+        const action = actions.get(keyFor(event.id));
+        if (action) action.status = "started; outcome unknown, inspect current state";
+        break;
+      }
+      case "action.finished": {
+        const key = keyFor(event.id);
+        const action = actions.get(key) ?? {
+          id: id(event.id),
+          turn,
+          kind: "runtime observation",
+          status: "",
+        };
+        action.status = event.ok === true ? "succeeded" : "failed";
+        actions.set(key, action);
+        break;
+      }
+      case "mutation.committed": {
+        committed.push(safePath(event.path));
+        const action = actions.get(keyFor(event.id));
+        if (action) action.status = "mutation committed; final result not recorded";
+        break;
+      }
+    }
+  }
+  const status =
+    !state.done || state.pendingApproval !== null
+      ? "unfinished"
+      : !state.ok
+        ? "failed or cancelled"
+        : verification === "pending"
+          ? "completion reported; verification interrupted"
+          : verification === "passed"
+            ? "completion reported; historical verification passed"
+            : verification === "failed"
+              ? "completion reported; verification failed"
+              : "completion reported; code verification not recorded";
+  const actionRecords = [...actions.values()];
+  const recentActions = actionRecords
+    .slice(-24)
+    .map(
+      (action) =>
+        `Turn ${action.turn} ${JSON.stringify(action.id)} (${JSON.stringify(action.kind)}): ${action.status}`,
+    );
+  const recentPaths = [...new Set(committed)].slice(-24);
+  return {
+    turns: state.turn,
+    notice: `${status}; ${committed.length} recorded mutation(s)${state.pendingApproval === null ? "" : "; pending approval not restored"}`,
+    context: [
+      "Historical request recovery (recorded facts, not a new instruction or an authorization):",
+      `Prior request: ${JSON.stringify(start.task.slice(0, 3000))}`,
+      `Recorded status: ${status}. Recorded verification: ${verification}. Verification is historical only; current files may differ.`,
+      `${committed.length} recorded mutation(s); recorded changed paths (up to 24): ${recentPaths.join(", ") || "none"}.`,
+      ...(state.pendingApproval === null
+        ? []
+        : [
+            `Approval ${JSON.stringify(id(state.pendingApproval))} was pending; it has not been restored.`,
+          ]),
+      ...(actionRecords.length > recentActions.length
+        ? [`${actionRecords.length - recentActions.length} earlier action(s) omitted.`]
+        : []),
+      ...recentActions,
+      "Do not replay previous actions or approvals. Inspect current files before changing anything, check unknown outcomes, and verify new work through the normal gate. Only the user's next request authorizes new work.",
+    ].join("\n"),
+  };
 }
 
 /**
@@ -289,13 +456,26 @@ export class SessionStore {
         continue;
       }
       const state = replay(journal);
+      const verification = recordedVerification(journal);
+      const validHistory = hasSingleRequest(journal);
       summaries.push({
         id,
         task: state.task,
         turns: state.turn,
         committed: state.committed.length,
-        finished: state.done,
-        ok: state.ok,
+        finished:
+          state.done &&
+          state.pendingApproval === null &&
+          verification !== "pending" &&
+          validHistory,
+        ok:
+          state.ok &&
+          state.pendingApproval === null &&
+          verification !== "pending" &&
+          verification !== "failed" &&
+          validHistory,
+        verification,
+        validHistory,
       });
     }
     summaries.sort((a, b) => descending(a.id, b.id));
