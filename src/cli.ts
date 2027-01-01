@@ -41,6 +41,7 @@ import {
   runSuite,
   runTrials,
 } from "./bench.js";
+import { CheckedWorklist } from "./checked-worklist.js";
 import { NativeCodec, TextCodec } from "./codecs.js";
 import { compactTranscript, compactTranscriptReported } from "./compaction.js";
 import {
@@ -176,6 +177,7 @@ const USAGE = [
   "",
   "Commands:",
   "  forge run <task>         one shot, exits 0 on success",
+  "  forge run <task> --worklist <json>  opt-in reviewed existing-file scope; no resume",
   "  forge plan <task>        inspect and produce a plan without effects",
   "  forge serve              serve runs over stdio: NDJSON requests in, envelopes out",
   "  forge continue [id]      reopen interactive chat with retained history",
@@ -403,6 +405,7 @@ export function systemPrompt(
   batchActions = false,
   mode: PermissionMode = "workspace",
   mcpTools: readonly McpToolSummary[] | null = null,
+  worklist = false,
 ): string {
   return [
     "You are a careful coding agent working inside a single repository.",
@@ -427,10 +430,16 @@ export function systemPrompt(
         ]
       : ["- One small edit per reply. Large replies get truncated and are wasted."]),
     "- Never invent file contents. If you have not read it, read it.",
-    "- Before editing a non-stub implementation, run the narrowest relevant test",
-    "  once. If it already passes, preserve the working code.",
-    "- A missing test runner or dependency is setup failure, not a failing test.",
-    "  Set up the repository and rerun the test before editing implementation code.",
+    ...(worklist
+      ? [
+          "- Reviewed worklist: no command proposals; only exact owner edits and the ordinary configured completion checks.",
+        ]
+      : [
+          "- Before editing a non-stub implementation, run the narrowest relevant test",
+          "  once. If it already passes, preserve the working code.",
+          "- A missing test runner or dependency is setup failure, not a failing test.",
+          "  Set up the repository and rerun the test before editing implementation code.",
+        ]),
     // Underspecified requests are where a small model does the most damage,
     // and it does it confidently. Asked to "make it better", the 30B added two
     // functions nobody mentioned, a default export, and edits to package.json.
@@ -913,6 +922,11 @@ function restoredSession(
   if (id === undefined) return { error: "nothing recorded here to resume" };
   const journal = store.load(id);
   if (journal === null) return { error: `no such session: ${id}` };
+  if (journal.all().some((event) => event.type === "run.started" && event.worklist !== undefined))
+    return {
+      error:
+        "Worklist execution cannot resume; inspect the historical receipt with forge show. A new reviewed task is required.",
+    };
   const recovery = sessionRecovery(journal);
   if (recovery === null)
     return {
@@ -1076,6 +1090,64 @@ export async function main(
     io.err(error instanceof Error ? error.message : String(error));
     return 2;
   }
+  const requestedWorklist = options["worklist"];
+  if (
+    argv.some(
+      (token) =>
+        token === "--worklist-json" ||
+        token.startsWith("--worklist-json=") ||
+        token === "--resume-worklist" ||
+        token.startsWith("--resume-worklist=") ||
+        token.startsWith("--worklist="),
+    )
+  ) {
+    io.err(
+      "Worklist generation and execution resume are not supported; provide an explicit reviewed JSON manifest with --worklist.",
+    );
+    return 2;
+  }
+  if (
+    requestedWorklist !== undefined &&
+    (typeof requestedWorklist !== "string" ||
+      new Set(argv.filter((token) => token.startsWith("--"))).size !==
+        argv.filter((token) => token.startsWith("--")).length ||
+      argv.filter((token) => token === "--worklist").length !== 1 ||
+      (options["max-turns"] !== undefined &&
+        (typeof options["max-turns"] !== "string" ||
+          !/^(?:[1-9]|1[0-9]|2[0-4])$/.test(options["max-turns"]))) ||
+      command !== "run" ||
+      mode !== "workspace" ||
+      [
+        "isolate",
+        "promote",
+        "pr",
+        "allow-risk",
+        "no-verify",
+        "hooks",
+        "extensions",
+        "mcp",
+        "from-issue",
+        "batch-actions",
+      ].some((flag) => options[flag] !== undefined))
+  ) {
+    io.err(
+      "--worklist requires one explicit manifest, headless workspace run, configured verification, and no isolation/promotion/hooks/extensions/MCP/issue/batch options.",
+    );
+    return 2;
+  }
+  if (command === "resume" || command === "continue") {
+    const store = new SessionStore(root);
+    const id = rest[0] ?? store.list()[0]?.id;
+    const journal = id === undefined ? null : store.load(id);
+    if (
+      journal?.all().some((event) => event.type === "run.started" && event.worklist !== undefined)
+    ) {
+      io.err(
+        "Worklist execution cannot resume; inspect the historical receipt with forge show. A new reviewed task is required.",
+      );
+      return 2;
+    }
+  }
   const isolate = options["isolate"] === true;
   const promote = options["promote"] === true;
   const allowRisk = options["allow-risk"] === true;
@@ -1202,6 +1274,29 @@ export async function main(
   }
   if (typeof options["max-turns"] !== "string" && profile.maxTurns !== undefined) {
     options["max-turns"] = String(profile.maxTurns);
+  }
+  // Resolve the effective CLI/profile/default budget before validating the
+  // worklist and before model discovery or provider preflight. The exact same
+  // value is later consumed from the receipt by the headless loop.
+  let checkedWorklist: CheckedWorklist | undefined;
+  if (typeof requestedWorklist === "string") {
+    try {
+      const raw = options["max-turns"] ?? "12";
+      if (typeof raw !== "string" || !/^(?:[1-9]|1[0-9]|2[0-4])$/.test(raw))
+        throw new Error(
+          "Worklist effective --max-turns must be an integer from 1 to 24 (CLI overrides profile).",
+        );
+      checkedWorklist = CheckedWorklist.load(
+        workspace,
+        requestedWorklist,
+        rest.join(" ").trim(),
+        project,
+        Number(raw),
+      );
+    } catch (error) {
+      io.err(error instanceof Error ? error.message : String(error));
+      return 2;
+    }
   }
 
   if (command === "init") {
@@ -1612,6 +1707,13 @@ export async function main(
     const state = replay(journal);
     io.out("");
     const recovery = sessionRecovery(journal);
+    const worklistStart = journal
+      .all()
+      .find((event) => event.type === "run.started" && event.worklist !== undefined);
+    if (worklistStart?.type === "run.started")
+      io.out(
+        `Historical worklist receipt (not current verification; execution cannot resume): ${JSON.stringify(worklistStart.worklist)}`,
+      );
     const verification = recordedVerification(journal);
     io.out(
       `${state.committed.length} path(s) changed · ${state.turn} turns · ${recovery?.notice ?? "mixed or invalid request history"}`,
@@ -2038,6 +2140,7 @@ export async function main(
           undefined,
           undefined,
           mcp,
+          checkedWorklist,
         );
       }
       let isolated: IsolatedWorktree;
@@ -2424,6 +2527,7 @@ async function headless(
   finalize?: HeadlessFinalizer,
   channel?: RunChannel,
   mcp: McpManager | null = null,
+  worklist?: CheckedWorklist,
 ): Promise<number> {
   if (!task) {
     io.err("forge run needs a task description.");
@@ -2436,8 +2540,14 @@ async function headless(
     io.err(error instanceof Error ? error.message : String(error));
     return 2;
   }
+  const effects = makeRunEffects(workspace, controller.signal, mode, backend, mcp);
   const run = new Run(
-    makeRunEffects(workspace, controller.signal, mode, backend, mcp),
+    worklist === undefined
+      ? effects
+      : {
+          ...effects,
+          authorize: (proposal) => worklist.authorize(proposal),
+        },
     options["yes"] === true,
   );
   channel?.attach(run);
@@ -2486,22 +2596,25 @@ async function headless(
     }
   })();
 
-  run.start(task);
+  run.start(task, worklist?.receipt);
+  if (worklist !== undefined && !asJson && !streamJson)
+    io.out(`  reviewed worklist: ${JSON.stringify(worklist.status())}`);
   const prompt = systemPrompt(
     native,
     options["batch-actions"] === true,
     mode,
     mcp === null ? null : mcp.tools(),
+    worklist !== undefined,
   );
   const context = await taskContext(
     workspace,
     task,
-    taskContextBudgetChars(config, prompt.length + task.length),
+    taskContextBudgetChars(config, prompt.length + task.length + (worklist?.notice().length ?? 0)),
     options["task-packet"] === true,
   );
   const messages: Message[] = [
     { role: "system", content: prompt },
-    { role: "user", content: `${context.text}\n\n${task}` },
+    { role: "user", content: `${context.text}\n\n${task}${worklist?.notice() ?? ""}` },
   ];
   let code = 1;
   if (hooksEnabled) {
@@ -2522,9 +2635,10 @@ async function headless(
   const retries = new RetryBudget();
   let unchangedCompletions = 0;
   const commands =
-    options["no-verify"] === true ? [] : (project.verify ?? detectCommands(workspace.root));
+    worklist?.commands ??
+    (options["no-verify"] === true ? [] : (project.verify ?? detectCommands(workspace.root)));
   const usages: TurnUsage[] = [];
-  const maxTurns = positiveIntegerOption(options["max-turns"], 12);
+  const maxTurns = worklist?.receipt.maxTurns ?? positiveIntegerOption(options["max-turns"], 12);
   const verificationCadence = new VerificationCadence();
   const focusedVerification: Array<{
     readonly plan: unknown;
@@ -2532,6 +2646,10 @@ async function headless(
   }> = [];
   try {
     for (let turn = 0; code !== 2 && turn < maxTurns; turn += 1) {
+      if (worklist !== undefined && !worklist.observe(run.journal.all())) {
+        run.fail("Worklist state is stale before the next turn; no new generation.");
+        break;
+      }
       const meter = new TurnMeter(() => Date.now());
       meter.start();
       const result = await oneTurn(
@@ -2549,6 +2667,12 @@ async function headless(
       // run.cancelled, and continuing would burn the remaining turns
       // rediscovering the flag one proposal at a time.
       if (run.snapshot().cancelled) break;
+      if (worklist !== undefined && !worklist.observe(run.journal.all())) {
+        run.fail(
+          "Worklist source or protected revision changed outside its recorded scope; no verified progress.",
+        );
+        break;
+      }
       // Nothing is happening. Continuing would only spend the remaining turns
       // rediscovering that; the reason is already in the results above.
       if (result.stalled) break;
@@ -2569,6 +2693,19 @@ async function headless(
           run.fail("run finished with nothing committed; the reported completion is not evidence");
           break;
         }
+        if (worklist !== undefined && !worklist.ready()) {
+          if (!worklist.observe(run.journal.all())) {
+            run.fail("Worklist state changed before verification; no checked progress.");
+            break;
+          }
+          run.reopen("reviewed worklist has pending owner edits");
+          messages.push({ role: "assistant", content: result.text });
+          messages.push({
+            role: "user",
+            content: `Completion refused: the reviewed worklist is incomplete.${worklist.notice()}`,
+          });
+          continue;
+        }
         const outcome: GateOutcome =
           mode === "workspace"
             ? await gate(
@@ -2588,7 +2725,20 @@ async function headless(
                 backend,
               )
             : { objection: null, report: null };
+        if (worklist !== undefined && !worklist.observe(run.journal.all())) {
+          run.fail("Worklist files changed during verification; no checked progress.");
+          break;
+        }
         if (outcome.objection === null) {
+          if (
+            worklist !== undefined &&
+            !worklist.verifyReport(outcome.report, VERIFY_CONFIRMATIONS, controller.signal.aborted)
+          ) {
+            run.fail(
+              "Worklist verification evidence is incomplete, stale, cancelled or does not match the configured command confirmations.",
+            );
+            break;
+          }
           // The gate passed; subscribed extensions review the completion last.
           // They can tighten the outcome -- reopen it or fail it -- but an
           // accept is only the absence of an objection, never an approval.
@@ -2673,7 +2823,7 @@ async function headless(
       progress.observe(result.results);
       verificationCadence.observe(result);
       let impactNotice = "";
-      if (result.committedMutation) {
+      if (result.committedMutation && worklist === undefined) {
         const { planChangeImpact } = await import("./impact.js");
         const impact = planChangeImpact(
           workspace.root,
@@ -2697,7 +2847,7 @@ async function headless(
         }
       }
       const recoveryWorklist =
-        mode === "workspace"
+        mode === "workspace" && worklist === undefined
           ? anchorRecovery.observe(
               result.results,
               workspace,
@@ -2708,7 +2858,7 @@ async function headless(
       messages.push({ role: "assistant", content: result.text });
       messages.push({
         role: "user",
-        content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${recoveryWorklist ?? progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
+        content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${worklist === undefined ? (recoveryWorklist ?? progress.steer() ?? "") + (verificationCadence.steer() ?? "") : worklist.notice()}`,
       });
     }
   } catch (error) {
@@ -2726,6 +2876,28 @@ async function headless(
     hookReports.push(ended);
     if (!ended.ok) code = 2;
   }
+  let finalWorklistStatus = worklist?.status();
+  if (worklist !== undefined) {
+    if (
+      code === 0 &&
+      (!worklist.observe(run.journal.all()) ||
+        !finalWorklistStatus?.current ||
+        controller.signal.aborted)
+    ) {
+      run.fail("Worklist state changed before finalization; no checked progress.");
+      code = 1;
+    }
+    if (code !== 0) worklist.clearChecks();
+    // Capture one consistent receipt at the verified execution boundary,
+    // before asynchronous subscriber draining. It is historical thereafter.
+    finalWorklistStatus = worklist.status();
+    if (code === 0 && !finalWorklistStatus.current) {
+      worklist.clearChecks();
+      run.fail("Worklist state changed before finalization; no checked progress.");
+      code = 1;
+      finalWorklistStatus = worklist.status();
+    }
+  }
   run.close();
   await drained;
   sessions.save(sessionId, run.journal);
@@ -2733,7 +2905,7 @@ async function headless(
   const actions = collected.filter((event) => event.type === "action.proposed").length;
   const committedPaths = run.snapshot().committed.map((entry) => entry.path);
   const impact =
-    committedPaths.length === 0
+    committedPaths.length === 0 || worklist !== undefined
       ? null
       : (await import("./impact.js")).planChangeImpact(workspace.root, committedPaths);
   const resultDocument: HeadlessResultDocument = {
@@ -2748,6 +2920,7 @@ async function headless(
       : { verification: { status: "not-run", reason: "analysis-only mode" } }),
     usage: { ...usage, actions },
     state: run.snapshot(),
+    ...(finalWorklistStatus === undefined ? {} : { worklist: finalWorklistStatus }),
     impact,
     focusedVerification,
     hooks: {
@@ -2794,6 +2967,8 @@ async function headless(
   else if (asJson) {
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
+    if (finalWorklistStatus !== undefined)
+      io.out(`  worklist result: ${JSON.stringify(finalWorklistStatus)}`);
     if (finalCode === 0 && mode !== "workspace")
       io.out(`${mode} mode: analysis complete; code verification not run`);
     io.out(

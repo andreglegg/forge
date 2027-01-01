@@ -214,6 +214,78 @@ and a 60-second timeout. Failures block the run or final exit and appear in JSON
 results. Inspect hook commands before enabling them; they can execute arbitrary
 repository-controlled programs.
 
+### Optional reviewed worklist (experimental)
+
+Use `forge run "your exact task" --worklist reviewed.json --max-turns 12` for a
+small, deliberate multi-file change whose source ownership and checks you already
+know. This is an additional scope restriction, not a grant of permission. Normal
+headless approvals still apply (`--yes` is the existing explicit auto-approval
+option). Ordinary `forge run` is unchanged.
+
+The repository must already have an indexed `forge.json` with explicit `verify`
+commands and the existing checker files. `reviewed.json` must be a direct,
+indexed repository-relative JSON file. Create it yourself and review it before
+execution; automatic plan generation and execution resume are not implemented.
+The format below is schematic: replace each `SHA256` with the exact 64-digit
+lowercase SHA-256 of the named file's bytes (e.g. `shasum -a 256 <file>` on macOS)
+and hash the exact UTF-8 task text (without a trailing newline). Verify indexes
+are zero-based positions in the existing `forge.json` verify array, not commands.
+
+```json
+{
+  "version": 1,
+  "taskSha256": "SHA256",
+  "configSha256": "SHA256",
+  "protected": [{ "path": "check.mjs", "revision": "SHA256" }],
+  "steps": [
+    {
+      "id": "normalization",
+      "goal": "Normalize input",
+      "owners": [{ "path": "src/normalize.js", "revision": "SHA256" }],
+      "checks": [0]
+    },
+    {
+      "id": "caller",
+      "goal": "Update the caller",
+      "owners": [{ "path": "src/caller.js", "revision": "SHA256" }],
+      "checks": [1]
+    }
+  ]
+}
+```
+
+The first slice is deliberately limited to 1–4 ordered steps, 1–3 disjoint
+existing source files per step, 1–12 existing unique configured verify commands,
+at most 12 declared existing protected files, an 8 KiB manifest, 512 KiB per
+tracked file and 1–24 effective execution turns (explicit CLI limit overrides
+the selected profile, otherwise default 12). Protect every checker input whose
+integrity matters; the manifest and `forge.json` are always protected. Duplicate
+keys, unknown fields, traversal, hidden/ignored/missing paths, aliases, links,
+ambiguous ownership and stale revisions are refused before contacting the model.
+Only exact reviewed owner edits are allowed, in order; model command proposals,
+file creation/deletion/moves and other mutations are refused. No automatic source
+ownership inference or new commands. The user's original task is still the
+semantic requirement; manifest labels are data, not new model instructions.
+
+An actual approved Run commit that changes the owner's reviewed revision records
+`edited / awaiting check`. A revert resets progress. A model's DONE, reads,
+no-op edits, denials and external file changes are not checked progress. Only the
+ordinary authoritative configured verification report, with all of its existing
+confirmations on the matching current state, marks steps `checked`. No additional
+focused commands run in this mode. Failed/incomplete/stale checks cannot certify
+completion, and a green command is evidence only for what it actually tests.
+The hashes and approval constraints are not a hostile-code sandbox for arbitrary
+checker code or racing filesystem writers.
+
+This first slice is headless workspace only, incompatible with `--no-verify`,
+`--isolate`, publication, hooks, extensions, MCP, issue and batch-action options.
+It adds no model turns or new verification retry budget. Inspect an interrupted or
+finished run with `forge show <session-id>` (historical receipt, not current
+verification). `forge resume` refuses these receipts before provider contact;
+a fresh reviewed task and fresh hashes are required, never replay old approvals or
+silently renew an interrupted run's budget. `--json` / `--stream-json` returns
+worklist ownership and observed status. No change to the normal interactive flow.
+
 ## 3. How Forge sees a real project
 
 Forge indexes the complete bounded repository instead of stopping at a shallow
