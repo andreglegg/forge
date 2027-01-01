@@ -13,6 +13,7 @@ import {
   relatedRepository,
 } from "../src/relationships.js";
 import { indexRepository } from "../src/repository.js";
+import { aliasPathPresence, inspectDirectAliasPath } from "../src/ts-paths.js";
 import { Workspace } from "../src/workspace.js";
 
 const app = "packages/app/src/cart.ts";
@@ -60,6 +61,91 @@ function setConfig(
 function deps(root: string, importer = app, contents = source) {
   return createRepositoryModuleResolver(root, indexRepository(root))(importer, contents);
 }
+
+describe("portable direct alias component guard", () => {
+  test("Windows lexical spelling can name regular components without matching a different realpath display string", () => {
+    // Simulated Windows drive/case/short-name spellings. The direct path
+    // guard proves the components by lstat, not by string equality with the
+    // alternate realpath display. Actual Windows CI validates the full resolver.
+    const nativeRoot = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\repo";
+    const regularDirectory = {
+      isSymbolicLink: () => false,
+      isDirectory: () => true,
+      isFile: () => false,
+    };
+    const regularFile = {
+      isSymbolicLink: () => false,
+      isDirectory: () => false,
+      isFile: () => true,
+    };
+    const junction = { isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false };
+    const visited: string[] = [];
+    const relative = "src/rate.ts";
+    const inspect = (file: string) => {
+      visited.push(file);
+      return file.endsWith("rate.ts") ? regularFile : regularDirectory;
+    };
+    const direct = inspectDirectAliasPath(nativeRoot, relative, inspect, path.win32.join);
+    expect(direct).toEqual({ state: "file", lexical: `${nativeRoot}\\src\\rate.ts` });
+    expect(visited).toEqual([`${nativeRoot}\\src`, `${nativeRoot}\\src\\rate.ts`]);
+    const alternate = "c:\\Users\\runneradmin\\AppData\\Local\\Temp\\repo\\src\\rate.ts";
+    const canonical = (p: string) => p.toLowerCase().replace("runner~1", "runneradmin");
+    const sameIdentity = (left: string, right: string) => canonical(left) === canonical(right);
+    expect(
+      aliasPathPresence(
+        nativeRoot,
+        relative,
+        true,
+        () => alternate,
+        inspect,
+        path.win32.join,
+        sameIdentity,
+      ),
+    ).toBe("eligible");
+    expect(
+      aliasPathPresence(
+        nativeRoot,
+        relative,
+        true,
+        () => alternate.replace("rate.ts", "other.ts"),
+        inspect,
+        path.win32.join,
+        sameIdentity,
+      ),
+    ).toBe("blocked");
+    expect(
+      aliasPathPresence(
+        nativeRoot,
+        relative,
+        false,
+        () => alternate,
+        inspect,
+        path.win32.join,
+        sameIdentity,
+      ),
+    ).toBe("blocked");
+    expect(
+      aliasPathPresence(
+        nativeRoot,
+        relative,
+        true,
+        () => alternate,
+        () => junction,
+        path.win32.join,
+        sameIdentity,
+      ),
+    ).toBe("blocked");
+    expect(inspectDirectAliasPath(nativeRoot, relative, () => junction, path.win32.join)).toEqual({
+      state: "blocked",
+    });
+    expect(
+      inspectDirectAliasPath(nativeRoot, relative, () => regularFile, path.win32.join),
+    ).toEqual({ state: "blocked" });
+    expect(inspectDirectAliasPath(nativeRoot, "../outside.ts", inspect, path.win32.join)).toEqual({
+      state: "blocked",
+    });
+  });
+});
 
 describe("bounded explicit TypeScript paths mapping", () => {
   test("shares exact cross-package alias edge with related, impact and named context", async () =>

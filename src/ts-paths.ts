@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import path from "node:path";
 import * as ts from "typescript-compiler";
-import { canonicalFilesystemPath } from "./path-utils.js";
+import { canonicalFilesystemPath, sameFilesystemPath } from "./path-utils.js";
 import { type RepositoryIndex, readRepositoryText } from "./repository.js";
 import { resolveInside } from "./workspace.js";
 
@@ -290,6 +290,61 @@ function candidates(target: string): string[] {
   return extensions.map((ext) => `${target}${ext}`);
 }
 
+type DirectStat = { isSymbolicLink(): boolean; isDirectory(): boolean; isFile(): boolean };
+type DirectPath = { state: "file"; lexical: string } | { state: "missing" | "blocked" };
+
+/** Check the lexical path component-by-component, including directory links
+ * and Windows junctions. The repository root itself is intentionally already
+ * canonical. Do not require native and non-native realpath display spelling
+ * to match byte-for-byte (e.g. Windows case/short directory names). */
+export function inspectDirectAliasPath(
+  canonicalRoot: string,
+  relative: string,
+  inspect: (file: string) => DirectStat = lstatSync,
+  join: (...parts: string[]) => string = path.join,
+): DirectPath {
+  const components = relative.split("/");
+  if (
+    !relativeText(relative) ||
+    components.some((component) => component === "" || component === "." || component === "..")
+  )
+    return { state: "blocked" };
+  let lexical = canonicalRoot;
+  try {
+    for (const [i, component] of components.entries()) {
+      lexical = join(lexical, component);
+      const stat = inspect(lexical);
+      if (stat.isSymbolicLink()) return { state: "blocked" };
+      if (i < components.length - 1) {
+        if (!stat.isDirectory()) return { state: "blocked" };
+      } else if (!stat.isFile()) return { state: "blocked" };
+    }
+    return { state: "file", lexical };
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return { state: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "blocked" };
+  }
+}
+
+/** Direct components and canonical containment/identity are independent
+ * proofs. The injectable filesystem operations let tests exercise Windows
+ * spelling differences without a Windows host or weakening real link checks. */
+export function aliasPathPresence(
+  canonicalRoot: string,
+  relative: string,
+  indexedRegular: boolean,
+  resolve: (candidate: string) => string | null,
+  inspect: (file: string) => DirectStat = lstatSync,
+  join: (...parts: string[]) => string = path.join,
+  same: (left: string, right: string) => boolean = sameFilesystemPath,
+): "eligible" | "missing" | "blocked" {
+  const direct = inspectDirectAliasPath(canonicalRoot, relative, inspect, join);
+  if (direct.state !== "file") return direct.state;
+  if (!indexedRegular) return "blocked";
+  const resolved = resolve(relative);
+  return resolved !== null && same(resolved, direct.lexical) ? "eligible" : "blocked";
+}
+
 export function createTsPathResolver(
   root: string,
   index: RepositoryIndex,
@@ -305,19 +360,12 @@ export function createTsPathResolver(
       limited = true;
       return "blocked";
     }
-    const resolved = resolveInside(root, relative);
-    if (resolved === null) return "blocked";
-    try {
-      const stat = lstatSync(resolved);
-      return indexed.get(relative)?.type === "file" &&
-        stat.isFile() &&
-        resolved === path.resolve(canonicalRoot, ...relative.split("/"))
-        ? "eligible"
-        : "blocked";
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "blocked";
-    }
+    return aliasPathPresence(
+      canonicalRoot,
+      relative,
+      indexed.get(relative)?.type === "file",
+      (candidate) => resolveInside(root, candidate),
+    );
   };
   const directRegular = (relative: string): boolean => presence(relative) === "eligible";
   const nearest = (directory: string): AliasConfig | null => {
