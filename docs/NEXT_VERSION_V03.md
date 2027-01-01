@@ -25,12 +25,63 @@ A developer with a small local model can install Forge, choose a working local e
 
 | Slice | Acceptance evidence |
 | --- | --- |
-| 0. Trusted measurement (first implementation) | Benchmark greenfield store judged beyond candidate workspace: fresh-process reopen, distinct stable ids, persisted task text and completion, failed/deleted state rejection, repeated real tests, missing judge error, score identity includes trusted judge bytes. Existing legacy suite tasks retain their old contracts. |
-| 1. Local model setup (implemented; mechanism verification) | `doctor`/profiles reports endpoint, advertised model/context, timeout and actionable correction without paid fallback. Add local offline rehearsal of first project using scripted providers; test genuine first-run, connection failure, wrong model, rejected tool output and successful verified edit. |
-| 2. Real-project reliability (mode completion and evidenced text marker wrapper fixes implemented) | Select existing small TypeScript/JS monorepo, Python project and greenfield fixture cases; add independent invariant/guard and adversarial controls. Fix biggest reproducible failure classes via typed mechanisms (bounded reads, exact edit/revision, safe retry and focused verification). One coherent change per tested PR; no indiscriminate prompt/turn expansion. |
-| 3. Resume and UX (request identity and recovery implemented) | Drive clean CLI subprocess across interruptions and restarts; preserve task state, approvals, recovery evidence, explicit pending action, and verify no duplicated writes. Shorter task/verification summary, actionable failure hints and lightweight onboarding with documented local examples. |
+| 0. Trusted measurement (implemented; offline controls pass) | Benchmark greenfield store judged beyond candidate workspace: fresh-process reopen, distinct stable ids, persisted task text and completion, failed/deleted state rejection, repeated real tests, missing judge error, score identity includes trusted judge bytes. Existing legacy suite tasks retain their old contracts. |
+| 1. Local model setup (implemented; installed-package smoke passes) | `doctor`/profiles reports endpoint, advertised model/context, timeout and actionable correction without paid fallback. Add local offline rehearsal of first project using scripted providers; test genuine first-run, connection failure, wrong model, rejected tool output and successful verified edit. |
+| 2. Real-project reliability (specific fixes implemented; multi-file actual model gate still open) | Select existing small TypeScript/JS monorepo, Python project and greenfield fixture cases; add independent invariant/guard and adversarial controls. Fix biggest reproducible failure classes via typed mechanisms (bounded reads, exact edit/revision, safe retry and focused verification). One coherent change per tested PR; no indiscriminate prompt/turn expansion. |
+| 3. Resume and UX (request identity and recovery implemented) | Drive clean CLI subprocess across interruptions and restarts; preserve request facts, historical approval evidence and explicit pending/unknown actions without restoring authorization; verify no duplicated writes. Shorter task/verification summary, actionable failure hints and lightweight onboarding with documented local examples. |
 | 4. Project intelligence (explicit TS paths slice implemented) | Add TypeScript path aliases, package/export/workspace resolution in bounded incremental steps; evaluate real deep cross-file tasks. Python and Go discovery adapters follow only when proven. |
-| 5. Release candidate | Compare current baseline and candidate on identical real-model task set. Confirm actual external test and no new regressions, no false-success in controlled cases, and user-visible smoke via installed package dry-run. Review security, docs and compatibility. Keep release/publish separate. |
+| 5. Release candidate (partial validation; not release-ready) | Compare current baseline and candidate on identical real-model task set. Confirm actual external test and no new regressions, no false-success in controlled cases, and user-visible smoke via installed package dry-run. Review security, docs and compatibility. Keep release/publish separate. |
+
+## Integrated v0.3 candidate checkpoint (not a release)
+
+The current npm package version remains 0.2.2. The nominated exact integration
+source is `c35c104b0652c18dfdd49e4a132fe6d9cf6cca50`, Git tree
+`9499d0fd9b720c39dfd3c7f3513038762ff7e8ba`, based on public baseline
+`ad983a3d6281f7cca21c123fb5e98926ad7ee206`. All changes are separate stacked
+review drafts; none has been merged to main or published to npm. The final
+candidate full check and prepack each pass 684 tests with five existing skips,
+plus build, package dry-run and matched built-CLI controls. Exact standard CI
+uses Linux, macOS and Windows with Node 22 and 24 (no paid runner or model API).
+
+| Draft | Exact head | Scope | Standard CI run |
+| --- | --- | --- | --- |
+| [#40](https://github.com/andreglegg/forge/pull/40) | `3cd4a20a1fee9dd1f5b343efb3331fd1e47345e1` | Independent greenfield judge, Windows npm resolver | [53069518143](https://github.com/andreglegg/forge/actions/runs/53069518143) |
+| [#41](https://github.com/andreglegg/forge/pull/41) | `5008c0e0b66959c1940615817266aeca0432261c` | Explicit local endpoint/profile onboarding and completion preflight | [53070070077](https://github.com/andreglegg/forge/actions/runs/53070070077) |
+| [#42](https://github.com/andreglegg/forge/pull/42) | `8f35014380538834523d6a88b5b6a9a091115a57` | Correct completion of non-mutating modes | [53070960568](https://github.com/andreglegg/forge/actions/runs/53070960568) |
+| [#43](https://github.com/andreglegg/forge/pull/43) | `362572f45bd9d5bdbfd80bf8d0ca9d7efc7c98c9` | Exact unique text-marker indentation recovery | [53072637887](https://github.com/andreglegg/forge/actions/runs/53072637887) |
+| [#44](https://github.com/andreglegg/forge/pull/44) | `9524fedea732f3f07d36e01eff5b5db0d88b1047` | Request-scoped durable resume and interrupted verification | [53074092539](https://github.com/andreglegg/forge/actions/runs/53074092539) |
+| [#45](https://github.com/andreglegg/forge/pull/45) | `c35c104b0652c18dfdd49e4a132fe6d9cf6cca50` | Bounded explicit TypeScript paths and portable direct-path guard | [53076925075](https://github.com/andreglegg/forge/actions/runs/53076925075) |
+
+Exact earlier six-job matrices passed. The original #40 Windows failure is
+retained (its controller attempted `spawn npm`); the correction resolves the
+actual bundled npm entry without a shell and both corrected push and PR matrices
+passed. The initial #45 exact source `d391e5c347e2a1cbdb20551d8bc93c0a32e6eeb1` (tree `70855a88ba6afb05f0695ec2f7a9035edef7c4a5`) passed four Linux/macOS jobs but failed seven new alias checks on both Windows versions in [53075585421](https://github.com/andreglegg/forge/actions/runs/53075585421). The normal fast-forward correction proves lexical directory/file components are direct, rejects symlinks/junctions, requires the indexed regular file and compares canonical filesystem identity after containment instead of literal realpath display spellings. Corrected exact local full/prepack and the one-turn built alias smoke pass. The corrected exact push passed all six jobs, including both Windows check/build/prepack jobs. Do not erase historical failure evidence or treat it as a model failure.
+
+The mechanism evidence covers first-run setup, exact response replay, honest
+false-completion handling, real process restart and fresh approvals, independently
+checked cross-package editing, and native/permission compatibility. The prior
+matched CPU case is one observed 7B success (1 turn, 73.719 s) after one failed
+baseline (4 turns, 161.769 s), not a large-model or broad benchmark score.
+
+The integrated matched actual 7B multi-package/two-edit cart task compared the original public baseline `ad983a3d...` with the exact pre-portability draft `d391e5c...`. Both arms failed the same three independent compiler expectations (exit 2), committed no changes and preserved the target and protected files. Baseline: four turns, three rejected actions, 167.504 s. Candidate: four turns, three rejected actions, 159.960 s. The first three raw replies were byte-identical across arms, proposing the same incorrect hardcoded price; the candidate's narrow marker repair correctly did not infer a single-line change. No rerun or widened edit rule. The frozen task's word `shared` also caused lexical context selection to include the shared implementation on both builds; this pair cannot establish an alias-context performance gain. The separate deterministic one-edit alias test establishes the mechanism. The next reliability investigation should address multi-file task decomposition and preserving requested invariants, not weaker mutation/approval checks. Frozen task: “Update cart pricing: per-unit price twelve, handling fee three. Follow the shared import; preserve existing exports and do not edit tests or configuration.” Same pinned 7B/model/runtime above, context 4096, max output 256, max four turns, CPU/batch one thread, GPU layers 0, seed 42, temperature 0, 240 s wall and 1.5 GiB memory floor; both servers exited 0, no watchdog. Spec SHA-256 `adc865017c8a43554d7c6e09463deee20540a73535dae94470999813d4a88981`, driver `59d98340d1f2a453ff2aed6dcf77298f066988c5ae0a7b3c198be824d371249f`, protected compiler test `408a1b0cc56fa06c5f9c2492f8e6159c6ad84ea9c4620901449017df6caa4fb6`. Baseline trace `1a8881157b67b0d1bc2526d607d7203c7e8edfea1c36862f7747538b4cf39e8e`, candidate trace `5c92ac2ea99ef393f07e856c6124238fd587be343251bd330ac831614def91d4`; shared first raw reply `00d1708befc5187fcf9203dd8ab311cd84b7c6fd0e6d4689890df648469a3781`, shared second and third `b9b38df3eaa8558482ba7d4a927b50dd762864641cc60d07869ccb5f6006423f`. The portability-only fast-forward was not rerun with the model.
+
+The corrected exact tree also passed an actual **local installed-package** smoke (Linux). Local tarball SHA-256 `6bcdc9336f9929b61b87066e7062c64ef1ad7c1cdfe0d3db99042ac5bd31ce97`, package version still 0.2.2; npm ci offline from candidate runtime locks (`typescript-compiler` 5.9.3, `zod` 4.6.7) in a disposable prefix, with scripts disabled and no global install, paid service, or credential. Nine actual installed `.bin/forge` invocations had expected exits: version, explicit offline init with zero requests, catalog-only discovery with one GET, wrong model rejection, blank completion rejection before mutation, one verified edit, read-only analysis without verification, sessions and show. Five GETs, three nonstream probes and two model-scripted turns total; independent verifier exit 0 and protected files unchanged. This is local package evidence, not npm publication.
+
+### Remaining qualification gates
+
+- No claim of production readiness or overall local model improvement from a
+  scripted fixture, one exact parser case or a small number of bounded CPU tasks.
+- Complete repeated matched independent task sets (existing code in TS/JS,
+  Python and greenfield project with persistent behavior), recording exact model,
+  suite, harness and grader fingerprints, failed actions, turns, correctness,
+  false success and infrastructure separately. 9B qualification remains unrun.
+- Extend unsafe/untrusted candidate execution isolation only after verified
+  Docker/Podman/host boundaries; the trusted snapshot controls are not a hostile
+  code sandbox. Additional package/workspace/semantic alias resolution and
+  Python/Go language intelligence remain planned, not silently treated as solved.
+- Confirm installed-package behavior on additional target platforms, release review, project docs and
+  accepted validation gates. Any merge, tag, version change, release or npm
+  publication is a separate explicitly reviewed milestone.
 
 ## No-paid-compute development and evaluation
 
