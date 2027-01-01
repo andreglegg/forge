@@ -937,3 +937,38 @@ No repeat or broad model ranking; guided mode remains experimental.
 4. Metrics: independent completion/pass count with denominator, false-success and damaged cases, per-task failure class, retries/turns/actions only if observed, elapsed and actual token usage when available. Report infrastructure failure separately from model failure. Freeze comparison identities; changed judge means a new suite identity, never compare as if unchanged. Use repeated matched runs before claiming an improvement beyond observed variance.
 
 The trusted judge snapshot prevents ordinary candidate edits from replacing its source; it does **not** isolate hostile arbitrary candidate code on a shared host. Only trusted synthetic controls execute here. Before qualifying untrusted external agents or model-generated code, use independently verified execution isolation; no weakened permission or verification gates.
+
+
+### Held-out function-body experiment and ordinary run feedback (2027-01-01)
+
+The unmerged body-only prototype at `98ac8f40da5b516da78d7165d0c20adf5458542b`
+(parent `792e59c5dc89a2f5a081cf4603ecc4e594fab8b6`) passed 925 deterministic
+checks plus five historical skips; its actual identical-package 7B paired
+reservation-task trial did not demonstrate a coding benefit. Existing guided
+editing exited 1 (91.55s), and body-only also exited 1 (52.84s). Both decoded
+proposals omitted positive integer validation. Body repeated the rejected
+proposal twice. The finite external guard rejected every afterimage; the
+independent executable grader failed the unchanged starter in both arms,
+not the generated code. Both protected fixtures remained unchanged; model
+servers exited 0, relay errors were empty, no successful task or unsafe
+mutation occurred. Frozen input hash
+`95507061b7540f11e9e4b32ab5e5858f171e6bce66eaf8483d8648cde9c555e3`;
+actual aggregate `5043595aa780e66260141ca6757745cdb5a23e8e813dbe4b6c8f0d9c20d6e671`;
+indexed evidence archive SHA-256
+`922c7fb3a0d0aeb3ced2522d62a5d9e4940a62b680059165fb14595dde16f141`.
+Do not re-run this same task or expand the finite allowlist after seeing
+output. Body mode remains experimental outside this candidate.
+
+A separate user-facing improvement addresses the observable issue of
+historical `finished ok` lines followed by failed verification and only a
+usage footer. Ordinary human-readable headless workspace runs now close with
+exit-aligned completion/verification/finalization status, recorded distinct
+path count, a next step and the session-history route. No model, command,
+approval, gate, final exit code, JSON/stream contract, or reviewed-worklist
+behavior changes. This is a terminal usability change, not an improvement in
+model coding accuracy. The existing interaction and evaluation research
+([SWE-agent](https://arxiv.org/abs/2405.15793),
+[GitHub CLI run-view reference](https://cli.github.com/manual/gh_run_view))
+motivates clear observed state and actionable recovery; it does not prove
+this specific change improves model outcomes. Next model-specific packet
+must select a fresh task and independently verify requirement coverage.

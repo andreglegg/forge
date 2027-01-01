@@ -176,4 +176,77 @@ describe("completion matches the selected permission mode", () => {
     expect(outcome.math).toContain(subtract.trim());
     expect(outcome.verifierRan).toBe(true);
   });
+  test("human workspace output explains incomplete runs without suggesting a blind retry", async () => {
+    const outcome = await run(
+      ["run", "add a subtract function to src/math.js"],
+      recorded,
+      false,
+      true,
+    );
+    expect(outcome.code).toBe(1);
+    expect(outcome.output).toContain("Run outcome: incomplete (exit 1)");
+    expect(outcome.output).toContain("Configured checks: no final verification evidence.");
+    expect(outcome.output).toContain("Recorded committed paths: 0");
+    expect(outcome.output).toContain("Review the recorded failure before starting a new task.");
+    expect(outcome.output).toContain("History: forge show");
+    expect(outcome.math).toBe(original);
+    expect(outcome.verifierRan).toBe(false);
+  });
+  test("human workspace output distinguishes checks passing from a model's completion claim", async () => {
+    const outcome = await run(
+      ["run", "add a subtract function to src/math.js"],
+      [
+        `EDIT src/math.js\n<<<<<<< SEARCH\n${original.trimEnd()}\n=======\n${original}${subtract.trimEnd()}\n>>>>>>> REPLACE\n`,
+        "DONE subtract added\n",
+      ],
+      true,
+      true,
+    );
+    expect(outcome.code).toBe(0);
+    expect(outcome.output).toContain("Run outcome: completed with configured checks (exit 0)");
+    expect(outcome.output).toContain(
+      "Configured checks: passed at run end (not a current-state guarantee).",
+    );
+    expect(outcome.output).toContain("Recorded committed paths: 1");
+    expect(outcome.math).toContain(subtract.trim());
+    expect(outcome.verifierRan).toBe(true);
+  });
+  test("human workspace output preserves failed checks after a model completion is reopened", async () => {
+    const outcome = await run(
+      ["run", "add a subtract function to src/math.js"],
+      [
+        `EDIT src/math.js\n<<<<<<< SEARCH\n${original.trimEnd()}\n=======\n${original}${subtract.trimEnd()}\n>>>>>>> REPLACE\n`,
+        "DONE subtract added\n",
+        "DONE subtract added\n",
+        "DONE subtract added\n",
+      ],
+      false,
+      true,
+    );
+    expect(outcome.code).toBe(1);
+    expect(outcome.output).toContain("Run outcome: incomplete (exit 1)");
+    expect(outcome.output).toContain(
+      "Configured checks: last recorded check failed; no verified final state.",
+    );
+    expect(outcome.output).toContain("Recorded committed paths: 1");
+    expect(outcome.math).toContain(subtract.trim());
+    expect(outcome.verifierRan).toBe(true);
+  });
+  test("human workspace output does not advertise verification after a model-only read-back", async () => {
+    const outcome = await run(
+      ["run", "add a subtract function to src/math.js", "--no-verify"],
+      [
+        `EDIT src/math.js\n<<<<<<< SEARCH\n${original.trimEnd()}\n=======\n${original}${subtract.trimEnd()}\n>>>>>>> REPLACE\n`,
+        "DONE subtract added\n",
+        "DONE the actual source contains subtract\n",
+      ],
+      false,
+      true,
+    );
+    expect(outcome.code).toBe(0);
+    expect(outcome.output).toContain("completed without configured check evidence (exit 0)");
+    expect(outcome.output).toContain("run independent checks");
+    expect(outcome.output).not.toContain("passed at run end");
+    expect(outcome.verifierRan).toBe(false);
+  });
 });

@@ -290,6 +290,64 @@ function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
 }
 
+/** Human-only closing receipt for ordinary headless workspace runs. The exit
+ * status, journal and configured gate are authoritative; never turn model
+ * prose, a journaled edit or a historical check into a new success verdict. */
+export function renderWorkspaceOutcome(
+  code: number,
+  state: Pick<RunState, "committed" | "cancelled" | "done" | "ok">,
+  verification: "not-recorded" | "pending" | "passed" | "failed",
+  lastCheckFailed: boolean,
+  finalizationFailed: boolean,
+  isolated: boolean,
+): string[] {
+  const completed = code === 0 && state.done && state.ok && !state.cancelled && !finalizationFailed;
+  const checked = completed && verification === "passed" && !lastCheckFailed;
+  const outcome = state.cancelled
+    ? "cancelled"
+    : finalizationFailed
+      ? "finalization failed"
+      : checked
+        ? "completed with configured checks"
+        : completed
+          ? "completed without configured check evidence"
+          : "incomplete";
+  const lines = [`Run outcome: ${outcome} (exit ${code})`];
+  if (checked) {
+    lines.push("  Configured checks: passed at run end (not a current-state guarantee).");
+  } else if (verification === "failed" || lastCheckFailed) {
+    lines.push("  Configured checks: last recorded check failed; no verified final state.");
+  } else if (verification === "passed" || verification === "pending") {
+    lines.push("  Configured checks: no confirmed final verification.");
+  } else {
+    lines.push("  Configured checks: no final verification evidence.");
+  }
+  const paths = new Set(state.committed.map((entry) => entry.path)).size;
+  lines.push(`  Recorded committed paths: ${paths} (not a fresh disk inspection).`);
+  if (isolated) {
+    lines.push(
+      "  Recorded paths refer to the isolated workspace; inspect the patch or promotion result above.",
+    );
+  }
+  if (finalizationFailed) {
+    lines.push(
+      "  Inspect the finalization result above before attempting promotion or publication again.",
+    );
+  } else if (state.cancelled) {
+    lines.push("  Review the current files before continuing.");
+  } else if (!completed) {
+    lines.push("  Review the recorded failure before starting a new task.");
+  } else if (!checked) {
+    lines.push("  Review the diff and run independent checks before relying on the result.");
+  } else {
+    lines.push("  Review the resulting diff before keeping changes.");
+  }
+  lines.push(
+    "  History: forge show <session ID below> (historical evidence, not current verification).",
+  );
+  return lines;
+}
+
 /** Render only finalized reviewed evidence, never model prose or a new verdict.
  * The machine result and historical journal keep their existing shapes. */
 export function renderReviewedOutcome(

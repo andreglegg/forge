@@ -182,6 +182,14 @@ forge show <id>                # replay a recorded session
 forge undo [id]                # put back what a session changed
 ```
 
+For ordinary human-readable workspace runs, the closing receipt distinguishes
+completion with configured checks from completion without independent check
+evidence, incomplete work, cancellation and isolated finalization failure.
+It reports recorded distinct committed paths, not all possible filesystem
+changes, and points to the historical session. A prior check or model claim
+is not a verified final state; inspect the current diff and recheck it before
+relying on it. JSON/stream JSON and reviewed-worklist output are unchanged.
+
 Each interactive user request has its own session journal and trace, even
 when several requests were made in one live chat. Use `forge sessions` to find
 its ID, then `forge continue <id>` or `/resume <id>` to recover that request's

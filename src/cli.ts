@@ -132,6 +132,7 @@ import {
   renderHeadless,
   renderInteractive,
   renderReviewedOutcome,
+  renderWorkspaceOutcome,
   useColor,
   useTruecolor,
 } from "./render.js";
@@ -3594,13 +3595,13 @@ async function headless(
   else if (asJson) {
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
+    const lastCheck = run.journal
+      .all()
+      .findLast(
+        (event) => event.type === "verification.started" || event.type === "verification.finished",
+      );
+    const lastCheckFailed = lastCheck?.type === "verification.finished" && !lastCheck.passed;
     if (finalWorklistStatus !== undefined) {
-      const lastCheck = run.journal
-        .all()
-        .findLast(
-          (event) =>
-            event.type === "verification.started" || event.type === "verification.finished",
-        );
       for (const line of renderReviewedOutcome(
         finalCode,
         finalDocument.state,
@@ -3608,7 +3609,17 @@ async function headless(
         assistedReceipt,
         terminalCheck,
         recordedVerification(run.journal),
-        lastCheck?.type === "verification.finished" && !lastCheck.passed,
+        lastCheckFailed,
+      ))
+        io.out(line);
+    } else if (mode === "workspace") {
+      for (const line of renderWorkspaceOutcome(
+        finalCode,
+        finalDocument.state,
+        recordedVerification(run.journal),
+        lastCheckFailed,
+        finalize !== undefined && finalCode !== code,
+        finalize !== undefined,
       ))
         io.out(line);
     }
