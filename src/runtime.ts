@@ -1,3 +1,4 @@
+import type { AssistedAudit } from "./assisted-run.js";
 /**
  * The run actor: one writer, a typed event journal, and a command channel.
  *
@@ -52,6 +53,7 @@ export interface WorklistReceipt {
 }
 export type RunEvent =
   | { type: "run.started"; seq: number; task: string; worklist?: WorklistReceipt }
+  | { type: "assisted.audit"; seq: number; audit: AssistedAudit }
   | { type: "turn.started"; seq: number; turn: number }
   /** Ephemeral: never journalled, safe to drop. */
   | { type: "model.delta"; seq: number; text: string }
@@ -405,6 +407,8 @@ export interface Effects {
    * Returning a reason refuses the action even when auto-approval is enabled.
    */
   readonly authorize?: (proposal: ActionProposal) => string | null;
+  /** Optional final synchronous admission for an explicitly assisted mutation. */
+  readonly beforeCommit?: () => string | null;
   /** Executes a tool call that has no workspace preview/commit implementation. */
   readonly runTool: (proposal: ActionProposal) => Promise<{ ok: boolean; output: string }>;
   /**
@@ -672,6 +676,17 @@ export class Run {
     this.emit({ type: "run.started", task, ...(worklist === undefined ? {} : { worklist }) });
   }
 
+  recordAssisted(audit: AssistedAudit): number {
+    this.emit({ type: "assisted.audit", audit });
+    return this.seq;
+  }
+
+  /** Explicit assisted cancellation at a quiescent boundary. */
+  recordAssistedCancellation(): void {
+    this.send({ type: "cancel" });
+    this.observeCancellation();
+  }
+
   /** Presentation only. Never journalled. */
   delta(text: string): void {
     this.emit({ type: "model.delta", text });
@@ -905,6 +920,8 @@ export class Run {
           continue;
         }
         try {
+          const refusal = this.effects.beforeCommit?.();
+          if (refusal) throw new Error(refusal);
           this.effects.workspace.commit(preview);
         } catch (error) {
           failedThisTurn = true;

@@ -293,6 +293,54 @@ only what the configured commands inspect. Incomplete, failed, cancelled or
 stale evidence never marks steps checked. Historical show is not current proof,
 and worklist execution still cannot resume.
 
+**Experimental human-assisted terminal run.** Use this when you want to
+correct the model during one original reviewed worklist run, rather than
+start a new task with a fresh budget:
+
+```sh
+forge run "your exact task" --worklist reviewed.json --assist --max-turns 6 --assist-seconds 600
+```
+
+Set an explicit model ID, context (at least 4096) and output limit (1–1024)
+in the text profile or CLI flags; the conservative prompt byte cap may
+require a larger context. The existing explicit configured checks must
+be trusted and use ordinary host execution. This option requires an
+actual input/output terminal and does not combine with `--yes`, native,
+guided, JSON/serve, resume, extensions, hooks, or batch actions.
+Normal text editing remains the default. Assisted uses the ordinary text
+codec with the existing strict bounded SSE transport, no redirects or
+rate-limit generation retries (also no retry in its startup health check).
+
+After each eligible nonterminal original turn, Forge shows remaining
+turns and seconds and a fresh phase token. Type exactly the displayed
+`continue <token>`, `note <token> <correction>` or `stop <token>`.
+A note is a single line of at most 512 UTF-8 bytes, at most two accepted
+notes per run. The local journal append must succeed before the next model
+request (not a power-loss durability guarantee), and that request must contain the exact user-role correction.
+Do not enter secrets. A note can clarify work on the original reviewed
+owners only; it cannot change scope, checks, approvals, or the total
+budget. Compaction may omit older notes; the next note must fit intact.
+Invalid commands are refused, and repeated invalid input stops rather
+than guessing a decision. Input outside a prompt is not queued.
+
+Every edit shows a bounded complete diff with revisions and requires
+the separate displayed `approve <token>`, `deny <token>` or
+`stop <token>`; no standing approval, truncated large diff, or silent
+approval. A stale reviewed revision, EOF, Ctrl-C or expired deadline
+stops further generation/effects. The wall admission/cancellation
+budget is 1–1800 seconds (default 600) from the run start, including
+user waits, generation and configured verification, not a hard real-time
+guarantee for synchronous operations or OS cleanup. Startup catalog and
+one-token health calls have separate finite timeouts; the generation
+stream also has its own 300-second maximum. No extra model turn or
+automatic retry is added. An attempt is reserved and journaled before
+dispatch; an interrupted reservation may never reach the endpoint.
+The receipt distinguishes note/approval/denial counts, elapsed time and
+original attempts from actual model completion. Existing terminal
+configured-check evidence still exits 1 without model DONE.
+No worklist execution resume or silent fresh budget. This is a
+human-assisted mechanism, not evidence of improved autonomous coding.
+
 **Experimental guided short edits.** For a small reviewed existing-file task
 where a local model struggles to quote exact anchors, explicitly add
 `--guided-edit --context 4096 --max-tokens 256` to the reviewed text worklist

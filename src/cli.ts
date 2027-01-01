@@ -25,6 +25,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { AssistedRun, validateAssistedConfig, validateAssistedPrompt } from "./assisted-run.js";
 import {
   describeBackend,
   type ExecutionBackend,
@@ -119,6 +120,7 @@ import {
   type Message,
   type ProviderConfig,
   probeProvider,
+  replyBudget,
   streamCompletion,
 } from "./provider.js";
 import { AnchorRecoveryWorklist } from "./recovery-worklist.js";
@@ -145,7 +147,13 @@ import { RetryBudget, stopNotice } from "./retry.js";
 import { decidePromotionRisk, type PatchRisk, scanPatchRisks } from "./risk.js";
 import { type ActionResult, ApprovalPolicy, Run, type RunEvent, replay } from "./runtime.js";
 import { type RunChannel, type ServeInput, serve } from "./server.js";
-import { newSessionId, recordedVerification, SessionStore, sessionRecovery } from "./session.js";
+import {
+  assistedCompletion,
+  newSessionId,
+  recordedVerification,
+  SessionStore,
+  sessionRecovery,
+} from "./session.js";
 import { summarize, TurnMeter, type TurnUsage } from "./usage.js";
 import { detectCommands, formatForModel, type VerificationReport, verify } from "./verify.js";
 import { FORGE_VERSION } from "./version.js";
@@ -183,6 +191,7 @@ const USAGE = [
   "  forge run <task>         one shot, exits 0 on success",
   "  forge run <task> --worklist <json>  opt-in reviewed existing-file scope; no resume",
   "  --guided-edit  one short exact source-card action per reviewed text turn",
+  "  --assist --assist-seconds <n>  terminal corrections within one reviewed text run",
   "  forge plan <task>        inspect and produce a plan without effects",
   "  forge worklist prepare <task> --draft <json> [--out <root.json>]  offline manifest preview",
   "  forge worklist validate <task> --manifest <json>  offline review; never execute",
@@ -359,6 +368,19 @@ export function transcriptBudgetChars(
   const inputTokens = Math.max(1_024, rateLimit - outputTokens - safetyTokens);
   const rateBudget = Math.floor(inputTokens * 2.5);
   return Math.min(modelBudget, rateBudget);
+}
+
+function assistedBudget(config: ProviderConfig): number {
+  const output = replyBudget(config);
+  const rate = config.tokensPerMinute ?? 0;
+  return Math.max(
+    0,
+    Math.min(
+      transcriptBudgetChars(config),
+      config.contextWindow - output - 512,
+      rate > 0 ? rate - output - Math.max(256, Math.ceil(rate * 0.1)) : Infinity,
+    ),
+  );
 }
 
 export function taskContextBudgetChars(config: ProviderConfig, fixedChars = 0): number {
@@ -964,6 +986,9 @@ async function oneTurn(
   native: boolean,
   batchActions: boolean,
   guided?: GuidedEditing,
+  assisted?: AssistedRun,
+  originalTask?: string,
+  assistedCurrent?: () => boolean,
 ): Promise<{
   text: string;
   final: string | null;
@@ -984,7 +1009,10 @@ async function oneTurn(
   let turn: TurnIntent;
   const compaction =
     guided === undefined
-      ? compactTranscriptReported(messages, transcriptBudgetChars(config))
+      ? compactTranscriptReported(
+          messages,
+          assisted === undefined ? transcriptBudgetChars(config) : assistedBudget(config),
+        )
       : { messages: guided.messages(), report: null };
   const requestMessages = compaction.messages;
   // Recorded only when the transcript was actually altered, so a turn that fit
@@ -996,6 +1024,25 @@ async function oneTurn(
     onDelta(raw);
     guidedDecoded = guided.decode(raw);
     turn = guidedDecoded.turn;
+  } else if (assisted !== undefined) {
+    validateAssistedPrompt(config, requestMessages, originalTask ?? "", assisted.currentNote);
+    if (!assisted.active() || assisted.attempts >= assisted.maxTurns)
+      throw new Error("Assisted run exhausted or cancelled.");
+    const seq = run.recordAssisted({ kind: "attempt", attempt: ++assisted.attempts });
+    if (
+      !(await assisted.waitPersisted(seq)) ||
+      !assisted.active() ||
+      assistedCurrent?.() !== true ||
+      !assisted.active()
+    )
+      throw new Error("Assisted attempt not persisted, cancelled or stale.");
+    raw = await guidedCompletion(config, requestMessages, signal);
+    if (!assisted.active()) throw new Error("Assisted run cancelled before processing response.");
+    onDelta(raw);
+    const codec = new TextCodec();
+    codec.feed(raw);
+    turn = codec.finish();
+    assisted.currentNote = null;
   } else if (native) {
     const codec = new NativeCodec();
     for await (const delta of streamNative(config, requestMessages, { signal })) {
@@ -1074,6 +1121,46 @@ export async function main(
   input: ServeInput = process.stdin,
 ): Promise<number> {
   const { command, rest, options } = parseArgs(argv);
+  const assistRequested = argv.some((token) => /^--assist(?:-seconds)?(?:=|$)/.test(token));
+  if (assistRequested) {
+    const allowed = new Set([
+      "assist",
+      "assist-seconds",
+      "worklist",
+      "repo",
+      "url",
+      "model",
+      "profile",
+      "context",
+      "max-tokens",
+      "max-turns",
+      "temperature",
+      "tpm",
+      "api-key-env",
+    ]);
+    const flags = argv.filter((token) => token.startsWith("--"));
+    if (
+      command !== "run" ||
+      options["assist"] !== true ||
+      process.stdin.isTTY !== true ||
+      process.stdout.isTTY !== true ||
+      typeof options["worklist"] !== "string" ||
+      new Set(flags).size !== flags.length ||
+      flags.some((flag) => !allowed.has(flag.slice(2))) ||
+      Object.entries(options).some(([name, value]) =>
+        name === "assist" ? value !== true : typeof value !== "string" || !value.trim(),
+      ) ||
+      ["assist-seconds", "context", "max-tokens", "max-turns"].some(
+        (name) => options[name] !== undefined && !/^[1-9][0-9]{0,8}$/.test(String(options[name])),
+      ) ||
+      Number(options["assist-seconds"] ?? 600) > 1800
+    ) {
+      io.err(
+        "Assisted run requires an explicit reviewed text worklist in a real terminal, supported flags, and wall budget 1–1800 seconds; no --yes or JSON.",
+      );
+      return 2;
+    }
+  }
   const nativeProbeRequested = argv.some(
     (token) => token === "--native-probe" || token.startsWith("--native-probe="),
   );
@@ -1409,6 +1496,15 @@ export async function main(
         project,
         worklistTurnBudget(options["max-turns"]),
       );
+      if (assistRequested) {
+        if (profile.native === true)
+          throw new Error("Assisted run requires an explicitly text-compatible profile.");
+        validateAssistedConfig(config);
+        if (executionBackendFor(project, options).settings !== null)
+          throw new Error(
+            "Assisted run currently requires ordinary host execution of trusted configured checks.",
+          );
+      }
       if (guidedRequested) {
         if (profile.native === true)
           throw new Error("Guided edit requires an explicitly text-compatible profile.");
@@ -1705,7 +1801,10 @@ export async function main(
       }
       controller.signal.addEventListener("abort", () => mcp?.shutdown(), { once: true });
     }
-    const provider = await probeProvider(config, { completion: true });
+    const provider = await probeProvider(config, {
+      completion: true,
+      ...(assistRequested ? { noRetry: true, signal: controller.signal } : {}),
+    });
     if (!provider.ok) {
       const message = `Provider preflight failed at ${config.baseUrl}: ${provider.error ?? "unhealthy endpoint"}`;
       if (options["json"] === true) {
@@ -1821,8 +1920,12 @@ export async function main(
     // afterwards is what you would have read at the time. A separate "history
     // formatter" would be a second thing to keep in step, and the one that
     // drifts is always the one nobody watches.
+    const assistedHistory = assistedCompletion(journal);
     for (const event of journal.all()) {
-      const line = renderHeadless(event);
+      const line =
+        assistedHistory !== "ordinary" && event.type === "run.finished"
+          ? "Historical model completion claim (not configured verification)."
+          : renderHeadless(event);
       if (line !== null) io.out(line);
     }
     const state = replay(journal);
@@ -1840,6 +1943,7 @@ export async function main(
       `${state.committed.length} path(s) changed · ${state.turn} turns · ${recovery?.notice ?? "mixed or invalid request history"}`,
     );
     return recovery !== null &&
+      (assistedHistory === "ordinary" || assistedHistory === "verified") &&
       state.ok &&
       state.pendingApproval === null &&
       verification !== "pending" &&
@@ -2636,6 +2740,20 @@ function isolatedFinalizer(
   };
 }
 
+function visibleAssistedText(text: string): string {
+  return [...text]
+    .map((c) => {
+      const n = c.charCodeAt(0);
+      return (n < 32 && n !== 9 && n !== 10) ||
+        (n >= 127 && n <= 159) ||
+        (n >= 0x202a && n <= 0x202e) ||
+        (n >= 0x2066 && n <= 0x2069)
+        ? `\\u${n.toString(16).padStart(4, "0")}`
+        : c;
+    })
+    .join("");
+}
+
 async function headless(
   task: string,
   workspace: Workspace,
@@ -2664,12 +2782,31 @@ async function headless(
     return 2;
   }
   const effects = makeRunEffects(workspace, controller.signal, mode, backend, mcp);
-  const run = new Run(
+  const assisted =
+    options["assist"] === true && worklist !== undefined
+      ? new AssistedRun(
+          worklist.receipt.maxTurns,
+          Number(options["assist-seconds"] ?? 600) * 1000,
+          controller,
+          io.out,
+        )
+      : undefined;
+  const run: Run = new Run(
     worklist === undefined
       ? effects
       : {
           ...effects,
+          ...(assisted === undefined
+            ? {}
+            : {
+                beforeCommit: () =>
+                  assisted.active() && worklist.observe(run.journal.all()) && assisted.active()
+                    ? null
+                    : "Assisted mutation refused: cancelled, expired or stale reviewed state.",
+              }),
           authorize: (proposal) => {
+            if (assisted !== undefined && !assisted.active())
+              return "Assisted run cancelled or expired.";
             if (guided !== undefined) {
               try {
                 worklist.assertGuidedNoProjectGuidance();
@@ -2683,6 +2820,11 @@ async function headless(
     options["yes"] === true,
   );
   channel?.attach(run);
+  const cancelAssisted = () => run.send({ type: "cancel" });
+  if (assisted !== undefined) {
+    controller.signal.addEventListener("abort", cancelAssisted, { once: true });
+    if (controller.signal.aborted) cancelAssisted();
+  }
   const asJson = options["json"] === true;
   const streamJson = options["stream-json"] === true;
   if (backend.settings !== null && !asJson && !streamJson) {
@@ -2707,18 +2849,64 @@ async function headless(
       // what a crash, a kill or a pulled terminal never reaches, and a session
       // that only exists once the run succeeds is no use for diagnosing the
       // runs that did not. The final save repairs any torn tail.
-      sessions.appendTo(sessionId, event);
+      if (assisted === undefined) sessions.appendTo(sessionId, event);
+      else if (!assisted.journalFailed) {
+        try {
+          sessions.appendTo(sessionId, event);
+          assisted.persisted(event.seq);
+        } catch {
+          assisted.failJournal();
+        }
+      }
       if (streamJson) io.out(JSON.stringify({ type: "event", event }));
       else if (!asJson) {
-        const line = renderHeadless(event);
-        if (line !== null) io.out(line);
+        const line =
+          assisted !== undefined && event.type === "run.finished"
+            ? "Model reported completion; configured verification is not yet confirmed."
+            : renderHeadless(event);
+        if (line !== null) io.out(assisted === undefined ? line : visibleAssistedText(line));
       }
       // Without --yes there is nobody to ask, so an approval request is a
       // refusal rather than a hang -- unless a serve channel is attached, in
       // which case the wire client stands where the TTY user would and its
       // explicit decision resolves the approval instead.
       if (event.type === "approval.requested") {
-        if (channel !== undefined) channel.requested(event.id);
+        if (assisted !== undefined) {
+          const preview = event.preview;
+          let approved = false;
+          try {
+            if (
+              preview !== null &&
+              preview.kind === "edit" &&
+              preview.hunks.length <= 200 &&
+              Buffer.byteLength(JSON.stringify(preview.hunks)) <= 16_384 &&
+              assisted.active() &&
+              worklist?.observe(run.journal.all())
+            ) {
+              io.out(
+                `Review complete proposed diff (literal JSON strings): ${visibleAssistedText(preview.path)}`,
+              );
+              io.out(
+                `Revision ${preview.baseRevision} -> ${preview.afterRevision}; final LF ${preview.before.endsWith("\n")} -> ${preview.after.endsWith("\n")}`,
+              );
+              for (const hunk of preview.hunks)
+                io.out(`${hunk.kind} ${visibleAssistedText(JSON.stringify(hunk.text))}`);
+              const answer = await assisted.prompt("approval");
+              approved =
+                answer?.kind === "approve" &&
+                assisted.active() &&
+                worklist.observe(run.journal.all());
+              if (answer?.kind === "approve" && !approved)
+                assisted.stop("stale or cancelled approval");
+            } else if (assisted.active())
+              io.out("Assisted approval refused: stale or unreviewable preview.");
+          } catch {
+            assisted.stop("terminal approval failed");
+          }
+          if (approved) assisted.approvals += 1;
+          else assisted.denials += 1;
+          run.send({ type: "approve", id: event.id, decision: approved ? "once" : "deny" });
+        } else if (channel !== undefined) channel.requested(event.id);
         else if (options["yes"] !== true) {
           run.send({ type: "approve", id: event.id, decision: "deny" });
         }
@@ -2729,6 +2917,12 @@ async function headless(
   })();
 
   run.start(task, worklist?.receipt);
+  if (assisted !== undefined) {
+    io.out(
+      "Assisted run: notes are recorded locally and sent to the selected model. Do not enter secrets. Startup health is outside the run deadline; verification uses the remaining deadline.",
+    );
+    run.recordAssisted(assisted.startAudit());
+  }
   if (worklist !== undefined && !asJson && !streamJson)
     io.out(`  reviewed worklist: ${JSON.stringify(worklist.status())}`);
   const prompt = systemPrompt(
@@ -2738,23 +2932,38 @@ async function headless(
     mcp === null ? null : mcp.tools(),
     worklist !== undefined,
   );
+  let contextFailed = false;
   const context =
     guided !== undefined
       ? { text: "" }
       : await taskContext(
           workspace,
           task,
-          taskContextBudgetChars(
-            config,
-            prompt.length + task.length + (worklist?.notice().length ?? 0),
-          ),
+          assisted === undefined
+            ? taskContextBudgetChars(
+                config,
+                prompt.length + task.length + (worklist?.notice().length ?? 0),
+              )
+            : Math.max(
+                0,
+                assistedBudget(config) -
+                  prompt.length -
+                  task.length -
+                  (worklist?.notice().length ?? 0) -
+                  256,
+              ),
           options["task-packet"] === true,
-        );
+        ).catch((error) => {
+          if (assisted === undefined) throw error;
+          contextFailed = true;
+          assisted.stop("context preparation failed");
+          return { text: "" };
+        });
   const messages: Message[] = [
     { role: "system", content: prompt },
     { role: "user", content: `${context.text}\n\n${task}${worklist?.notice() ?? ""}` },
   ];
-  let code = 1;
+  let code = contextFailed ? 2 : 1;
   if (hooksEnabled) {
     const started = await runProjectHooks(project.hooks, {
       repository: workspace.root,
@@ -2800,6 +3009,34 @@ async function headless(
         run.fail("Worklist state is stale before the next turn; no new generation.");
         break;
       }
+      if (assisted !== undefined) {
+        if (!assisted.active() || run.snapshot().done || run.snapshot().pendingApproval !== null)
+          break;
+        if (turn > 0) {
+          const answer = await assisted.prompt("steer");
+          if (answer === null || !assisted.active()) break;
+          if (!worklist?.observe(run.journal.all())) {
+            assisted.stop("reviewed state changed while paused");
+            break;
+          }
+          if (answer.kind === "note") {
+            const seq = run.recordAssisted({
+              kind: "note",
+              afterTurn: run.snapshot().turn,
+              source: "terminal-user",
+              text: answer.text,
+            });
+            assisted.notes += 1;
+            if (!(await assisted.waitPersisted(seq)) || !assisted.active()) break;
+            assisted.currentNote = `Terminal user clarification (original task, owners, checks and approvals unchanged): ${answer.text}`;
+            messages.push({ role: "user", content: assisted.currentNote });
+          }
+        }
+        if (!assisted.active() || !worklist?.observe(run.journal.all())) {
+          assisted.stop("reviewed state stale or cancelled before generation");
+          break;
+        }
+      }
       const meter = new TurnMeter(() => Date.now());
       meter.start();
       const result = await oneTurn(
@@ -2812,6 +3049,9 @@ async function headless(
         native,
         options["batch-actions"] === true,
         guided,
+        assisted,
+        task,
+        assisted === undefined ? undefined : () => worklist?.observe(run.journal.all()) === true,
       );
       usages.push(meter.finish());
       if (
@@ -2822,7 +3062,7 @@ async function headless(
       // A served client cancelled: the turn that observed it has journalled
       // run.cancelled, and continuing would burn the remaining turns
       // rediscovering the flag one proposal at a time.
-      if (run.snapshot().cancelled) break;
+      if (run.snapshot().cancelled || (assisted !== undefined && !assisted.active())) break;
       if (worklist !== undefined && !worklist.observe(run.journal.all())) {
         run.fail(
           "Worklist source or protected revision changed outside its recorded scope; no verified progress.",
@@ -2864,6 +3104,7 @@ async function headless(
           });
           continue;
         }
+        if (assisted !== undefined && !assisted.active()) break;
         gateAttempted = true;
         const outcome: GateOutcome =
           mode === "workspace"
@@ -2884,6 +3125,7 @@ async function headless(
                 backend,
               )
             : { objection: null, report: null };
+        if (assisted !== undefined && !assisted.active()) break;
         if (worklist !== undefined && !worklist.observe(run.journal.all())) {
           run.fail("Worklist files changed during verification; no checked progress.");
           break;
@@ -3030,6 +3272,10 @@ async function headless(
   // A reviewed worklist can finish editing on its final original turn without
   // the model producing DONE. Record bounded configured-check evidence only;
   // do not manufacture a model final, renew its budget, or change exit 1.
+  if (assisted !== undefined && !assisted.active()) {
+    run.recordAssistedCancellation();
+    code = 1;
+  }
   const exhaustedState = run.snapshot();
   if (
     worklist !== undefined &&
@@ -3145,9 +3391,68 @@ async function headless(
       finalWorklistStatus = worklist.status();
     }
   }
+  if (assisted !== undefined && !assisted.active()) {
+    run.recordAssistedCancellation();
+    code = 1;
+  }
   run.close();
   await drained;
-  sessions.save(sessionId, run.journal);
+  let assistedReceipt: ReturnType<AssistedRun["finishAudit"]> | undefined;
+  if (assisted === undefined) sessions.save(sessionId, run.journal);
+  else {
+    // The ordinary subscriber has drained; it cannot race this terminal append.
+    // Do not rewrite a possibly interrupted assisted journal.
+    let persisted = run.journal.all().length;
+    const invalidate = () => {
+      if (controller.signal.aborted) run.recordAssistedCancellation();
+      else run.fail("Assisted finalization found stale reviewed state.");
+      code = 1;
+      worklist?.clearChecks();
+      finalWorklistStatus = worklist?.status();
+      if (terminalCheck !== undefined) {
+        terminalCheck.status = controller.signal.aborted ? "cancelled" : "stale";
+        terminalCheck.confirmed = false;
+      }
+    };
+    const current = () =>
+      assisted.active() &&
+      !assisted.journalFailed &&
+      worklist?.observe(run.journal.all()) === true &&
+      assisted.active();
+    const appendTerminal = () => {
+      assistedReceipt = assisted.finishAudit(
+        code === 0 ? "verified" : terminalCheck?.confirmed ? "checked-incomplete" : "incomplete",
+      );
+      run.recordAssisted(assistedReceipt);
+      if (assisted.journalFailed) return;
+      try {
+        for (const event of run.journal.all().slice(persisted)) {
+          sessions.appendTo(sessionId, event);
+          persisted += 1;
+        }
+      } catch {
+        assisted.failJournal();
+      }
+    };
+    try {
+      const wasCurrent = current();
+      if (!wasCurrent) invalidate();
+      appendTerminal();
+      // A late cancellation or stale revision must not leave checked success.
+      if (wasCurrent && !current()) {
+        invalidate();
+        appendTerminal();
+      }
+      if (assisted.journalFailed) {
+        run.fail("Assisted journal write failed; incomplete.");
+        invalidate();
+        assistedReceipt = assisted.finishAudit("incomplete");
+      }
+    } finally {
+      assisted.dispose();
+      controller.signal.removeEventListener("abort", cancelAssisted);
+    }
+  }
   const usage = summarize(usages);
   const actions = collected.filter((event) => event.type === "action.proposed").length;
   const committedPaths = run.snapshot().committed.map((entry) => entry.path);
@@ -3167,6 +3472,7 @@ async function headless(
       : { verification: { status: "not-run", reason: "analysis-only mode" } }),
     usage: { ...usage, actions },
     state: run.snapshot(),
+    ...(assistedReceipt === undefined ? {} : { assisted: assistedReceipt }),
     ...(guided === undefined
       ? {}
       : { guidedEdit: { version: 1, scope: "reviewed-existing-owners" } }),
@@ -3224,6 +3530,7 @@ async function headless(
   else if (asJson) {
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
+    if (assisted !== undefined) io.out(`  assisted result: ${JSON.stringify(assistedReceipt)}`);
     if (finalWorklistStatus !== undefined)
       io.out(`  worklist result: ${JSON.stringify(finalDocument["worklist"])}`);
     if (terminalCheck?.confirmed)

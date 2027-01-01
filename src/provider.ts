@@ -85,6 +85,8 @@ export interface ProviderProbe {
 }
 
 export interface ProviderProbeOptions {
+  readonly noRetry?: boolean;
+  readonly signal?: AbortSignal;
   readonly completion?: boolean | undefined;
   readonly fetchLike?: FetchLike | undefined;
 }
@@ -105,7 +107,11 @@ export async function probeProvider(
   try {
     const response = await fetchLike(`${config.baseUrl}/models`, {
       headers,
-      signal: AbortSignal.timeout(5000),
+      signal:
+        options.signal === undefined
+          ? AbortSignal.timeout(5000)
+          : AbortSignal.any([options.signal, AbortSignal.timeout(5000)]),
+      ...(options.noRetry ? { redirect: "error" as const } : {}),
     });
     if (!response.ok) {
       return {
@@ -166,7 +172,7 @@ export async function probeProvider(
         error: null,
       };
     }
-    const completion = await requestWithRateLimitRetry(
+    const completion = await (options.noRetry ? fetchOnce : requestWithRateLimitRetry)(
       `${config.baseUrl}/chat/completions`,
       {
         method: "POST",
@@ -178,7 +184,10 @@ export async function probeProvider(
           max_tokens: 1,
           stream: false,
         }),
-        signal: AbortSignal.timeout(30_000),
+        signal:
+          options.signal === undefined
+            ? AbortSignal.timeout(30_000)
+            : AbortSignal.any([options.signal, AbortSignal.timeout(30_000)]),
       },
       fetchLike,
     );
@@ -401,6 +410,10 @@ async function delay(ms: number, signal?: AbortSignal): Promise<void> {
     if (signal.aborted) aborted();
     else signal.addEventListener("abort", aborted, { once: true });
   });
+}
+
+async function fetchOnce(url: string, init: RequestInit, fetchLike: FetchLike): Promise<Response> {
+  return fetchLike(url, { ...init, redirect: "error" });
 }
 
 async function requestWithRateLimitRetry(

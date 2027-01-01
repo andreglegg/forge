@@ -194,6 +194,28 @@ export function recordedVerification(journal: Journal): RecordedVerification {
   return verification;
 }
 
+/** Assisted model DONE is provisional until a durable terminal receipt.
+ * Ordinary historical journals retain their existing interpretation. */
+export function assistedCompletion(
+  journal: Journal,
+): "ordinary" | "verified" | "incomplete" | "interrupted" {
+  const events = journal.all();
+  if (!events.some((e) => e.type === "assisted.audit" && e.audit?.kind === "started"))
+    return "ordinary";
+  const last = events.at(-1);
+  if (last?.type !== "assisted.audit" || last.audit?.kind !== "finished") return "interrupted";
+  const state = replay(journal);
+  return last.audit.outcome === "verified" &&
+    last.audit.stopped === null &&
+    state.ok &&
+    state.done &&
+    state.pendingApproval === null &&
+    !state.cancelled &&
+    recordedVerification(journal) === "passed"
+    ? "verified"
+    : "incomplete";
+}
+
 function hasSingleRequest(journal: Journal): boolean {
   const events = journal.all();
   return (
@@ -289,18 +311,23 @@ export function sessionRecovery(journal: Journal): SessionRecovery | null {
       }
     }
   }
+  const assisted = assistedCompletion(journal);
   const status =
-    !state.done || state.pendingApproval !== null
-      ? "unfinished"
-      : !state.ok
-        ? "failed or cancelled"
-        : verification === "pending"
-          ? "completion reported; verification interrupted"
-          : verification === "passed"
-            ? "completion reported; historical verification passed"
-            : verification === "failed"
-              ? "completion reported; verification failed"
-              : "completion reported; code verification not recorded";
+    assisted === "interrupted"
+      ? "assisted run interrupted; no terminal receipt"
+      : assisted === "incomplete"
+        ? "assisted run incomplete; no verified model completion"
+        : !state.done || state.pendingApproval !== null
+          ? "unfinished"
+          : !state.ok
+            ? "failed or cancelled"
+            : verification === "pending"
+              ? "completion reported; verification interrupted"
+              : verification === "passed"
+                ? "completion reported; historical verification passed"
+                : verification === "failed"
+                  ? "completion reported; verification failed"
+                  : "completion reported; code verification not recorded";
   const actionRecords = [...actions.values()];
   const recentActions = actionRecords
     .slice(-24)
@@ -458,17 +485,20 @@ export class SessionStore {
       const state = replay(journal);
       const verification = recordedVerification(journal);
       const validHistory = hasSingleRequest(journal);
+      const assisted = assistedCompletion(journal);
       summaries.push({
         id,
         task: state.task,
         turns: state.turn,
         committed: state.committed.length,
         finished:
+          assisted !== "interrupted" &&
           state.done &&
           state.pendingApproval === null &&
           verification !== "pending" &&
           validHistory,
         ok:
+          (assisted === "ordinary" || assisted === "verified") &&
           state.ok &&
           state.pendingApproval === null &&
           verification !== "pending" &&

@@ -330,6 +330,41 @@ fresh actual Mac/Windows installed consumer acceptance, worklist resume,
 semantic planning and broader provider support remain open. No paid
 compute or hidden fallback.
 
+### Experimental terminal assistance (offline mechanism)
+
+An explicitly selected `--assist` reviewed worklist can accept a bounded
+terminal-user clarification only between original turns, with a separate
+phase-token prompt for each edit approval. One Run/session, immutable
+original turn and monotonic wall admission budget (including pauses and
+configured checks), two notes maximum, no new mutation/check authority
+or resumed execution. The note is durably appended before dispatch of
+the next original attempt; strict transport, currentness, cancellation
+and context/throughput admission refuse rather than silently retry or
+drop it. See [Using Forge](../USING_FORGE.md#optional-reviewed-worklist-experimental)
+for exact setup and constraints. Journal event contract 1.4 adds an
+assisted audit event; the serve request vocabulary is unchanged.
+The mechanism has 22 actual built-CLI scripted controls using a real
+Linux pseudo-terminal or explicit non-TTY refusal. Two successful
+two-owner arms each used three generation requests, two startup
+requests, one accepted note persisted before its next request, two
+individual approvals, two checker confirmation rounds and independent
+grade0. A last-turn two-owner arm with no DONE was grade0/CLI1 with
+confirmed checks. Cancellation during a checker remained incomplete,
+even though the two source edits independently passed. Negative
+controls cover unsupported flags, non-TTY, low throughput, wrong phase
+and owner, exhausted notes, timeout, EOF, cancellation during pause,
+approval and generation, stale pause/approval, journal failure,
+rate limiting without retry, and explicit denial. Fresh-process
+show/continue checks refused worklist execution resume; a journal
+with the terminal receipt removed no longer reported success despite
+a provisional model DONE and historical green checks. No actual model
+inference, broader workflow reliability, or evidence of success on a
+real user project. Do not interpret assisted completion as autonomy.
+Retained SHA-256: PTY driver
+`8e10e9bd98dbcb586211ad78df65378da9cfc81d94fc1ad3af8913f8330fde19`,
+aggregate receipt
+`6ec882be3d4d56980d114def9c98758d59ba57a6e809e58602984fde9f78deee`.
+
 ## Product outcome
 
 A developer with a small local model can install Forge, choose a working local endpoint, give a bounded real-project task, see the plan and justified edits, recover from failures or restart, and receive either independently verified changes or an honest explanation of why the work is incomplete. Prior work already ships indexing, static relationships, symbol/caller lookup for TypeScript/JS, focused tests, bounded verification retries, isolated worktrees, Docker/Podman, MCP and stdio client support. Do not reinvent those mechanisms.

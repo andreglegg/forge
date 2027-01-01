@@ -25,7 +25,7 @@
 
 import { FORGE_VERSION } from "./version.js";
 
-export const EVENT_CONTRACT_VERSION = "1.3";
+export const EVENT_CONTRACT_VERSION = "1.4";
 
 /**
  * Every event type that can appear in the stream or a session journal.
@@ -35,6 +35,7 @@ export const EVENT_CONTRACT_VERSION = "1.3";
  */
 export const EVENT_TYPES = [
   "run.started",
+  "assisted.audit",
   "turn.started",
   "model.delta",
   "model.text",

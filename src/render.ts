@@ -195,6 +195,12 @@ export function renderHeadless(event: RunEvent): string | null {
   switch (event.type) {
     case "run.started":
       return `task: ${event.task}`;
+    case "assisted.audit":
+      return event.audit.kind === "note"
+        ? `terminal-user note accepted after turn ${event.audit.afterTurn}`
+        : event.audit.kind === "finished"
+          ? `assisted terminal receipt: ${event.audit.outcome}`
+          : null;
     case "turn.started":
       return `turn ${event.turn}`;
     case "action.proposed":
