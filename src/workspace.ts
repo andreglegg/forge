@@ -46,6 +46,19 @@ export class WorkspaceError extends Error {
   }
 }
 
+/** Internal evidence of a single anchored edit missing at the exact preview
+ * snapshot. It is never an authorization to normalize or execute the edit. */
+export class AnchorMissError extends WorkspaceError {
+  constructor(
+    message: string,
+    readonly relative: string,
+    readonly revision: string,
+  ) {
+    super(message);
+    this.name = "AnchorMissError";
+  }
+}
+
 /** sha256 of a file's bytes, or null if it does not exist. */
 export function revisionOf(file: string): string | null {
   try {
@@ -570,9 +583,17 @@ export class Workspace {
         }
       }
       if (found === 0) {
-        throw new WorkspaceError(
-          `the search text was not found in ${relative}. Read the file again and quote it exactly.${nearestAnchor(after, operation.search)}`,
-        );
+        const message = `the search text was not found in ${relative}. Read the file again and quote it exactly.${nearestAnchor(after, operation.search)}`;
+        if (
+          beforeBytes !== null &&
+          proposal.operations.length === 1 &&
+          operation.expectedMatches === 1
+        ) {
+          const revision = revisionOfBytes(beforeBytes);
+          if (proposal.baseRevision === null || proposal.baseRevision === revision)
+            throw new AnchorMissError(message, relative, revision);
+        }
+        throw new WorkspaceError(message);
       }
       if (found !== operation.expectedMatches) {
         throw new WorkspaceError(

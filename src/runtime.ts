@@ -25,7 +25,13 @@ import type { CompactionReport } from "./compaction.js";
 import type { ActionProposal } from "./protocol.js";
 import { describeProposal, mutates } from "./protocol.js";
 import { MAX_REPOSITORY_READ_CHARS } from "./repository.js";
-import type { EntryType, MutationOperation, Preview, Workspace } from "./workspace.js";
+import {
+  AnchorMissError,
+  type EntryType,
+  type MutationOperation,
+  type Preview,
+  type Workspace,
+} from "./workspace.js";
 
 // ---------------------------------------------------------------------------
 // Events and commands
@@ -122,11 +128,20 @@ export type RunEvent =
 
 export type Decision = "once" | "always" | "deny";
 
+/** Causal, internal evidence; never copied into the public event schema. */
+export interface AnchorMissFact {
+  readonly path: string;
+  readonly revision: string;
+}
+
 /** One action's outcome, returned to the caller rather than observed. */
 export interface ActionResult {
   readonly id: string;
   readonly ok: boolean;
   readonly output: string;
+  readonly anchorMiss?: AnchorMissFact;
+  /** Synthetic DONE refusal, not an additional action failure. */
+  readonly completionRefused?: true;
 }
 
 export interface TurnResult {
@@ -445,29 +460,36 @@ function canonicalKey(proposal: ActionProposal): string {
  * - A proposal that failed is refused unchanged until some mutation lands,
  *   because against an unchanged repository it will fail identically.
  */
+type GuardRefusal = { readonly reason: string; readonly anchorMiss?: AnchorMissFact };
+
 class LoopGuard {
   private readonly readActions = new Set<string>();
   private readonly completeReadRevisions = new Set<string>();
   private readonly counts = new Map<string, number>();
   /** Keyed by action, valued by *why* it failed -- see `recordFailure`. */
-  private readonly failed = new Map<string, string>();
+  private readonly failed = new Map<string, GuardRefusal>();
   /** Paths whose next re-read is legitimate; see `allowReadAgain`. */
   private readonly readAgain = new Set<string>();
 
-  check(proposal: ActionProposal, workspace: Workspace): string | null {
+  check(proposal: ActionProposal, workspace: Workspace): GuardRefusal | null {
     const key = canonicalKey(proposal);
     const count = (this.counts.get(key) ?? 0) + 1;
     this.counts.set(key, count);
-    const previousReason = this.failed.get(key);
-    if (previousReason !== undefined) {
+    const previous = this.failed.get(key);
+    if (previous !== undefined) {
       // The reason is repeated, not just the fact. A live run met a directory
       // where it wanted a file and was told only "this already failed" four
       // times running; the one message that would have unstuck it -- what was
       // actually wrong -- was thrown away after the first attempt.
-      return `This exact action already failed and nothing has changed since: ${previousReason} Change the arguments or take a different approach.`;
+      return {
+        reason: `This exact action already failed and nothing has changed since: ${previous.reason} Change the arguments or take a different approach.`,
+        ...(previous.anchorMiss === undefined ? {} : { anchorMiss: previous.anchorMiss }),
+      };
     }
     if (count > 3) {
-      return `This exact action has been proposed ${count} times. Do something different.`;
+      return {
+        reason: `This exact action has been proposed ${count} times. Do something different.`,
+      };
     }
     if (proposal.kind === "call" && proposal.tool === "read") {
       const target = String(proposal.arguments["path"] ?? "");
@@ -482,7 +504,9 @@ class LoopGuard {
           // Consumed, not merely checked: this excuses one re-read, so a model
           // that keeps asking without acting still meets the guard.
           if (this.readAgain.delete(target)) return null;
-          return `${target}${rangeKey === "-" ? "" : `:${rangeKey}`} has not changed since you read that exact range; use another range or act on the contents above.`;
+          return {
+            reason: `${target}${rangeKey === "-" ? "" : `:${rangeKey}`} has not changed since you read that exact range; use another range or act on the contents above.`,
+          };
         }
       }
     }
@@ -535,8 +559,11 @@ class LoopGuard {
     return revision !== null && this.completeReadRevisions.has(`${target}@${revision}`);
   }
 
-  recordFailure(proposal: ActionProposal, reason = ""): void {
-    this.failed.set(canonicalKey(proposal), reason.trim());
+  recordFailure(proposal: ActionProposal, reason = "", anchorMiss?: AnchorMissFact): void {
+    this.failed.set(canonicalKey(proposal), {
+      reason: reason.trim(),
+      ...(anchorMiss === undefined ? {} : { anchorMiss }),
+    });
   }
 
   /**
@@ -781,7 +808,12 @@ export class Run {
         // Refused before approval, so the user is never asked about an action
         // that would be pointless, and the model gets advice instead of a
         // silent rerun.
-        this.report(results, { id, ok: false, output: refusal });
+        this.report(results, {
+          id,
+          ok: false,
+          output: refusal.reason,
+          ...(refusal.anchorMiss === undefined ? {} : { anchorMiss: refusal.anchorMiss }),
+        });
         failedThisTurn = true;
         continue;
       }
@@ -799,12 +831,17 @@ export class Run {
           // goes back to the model, which is how it corrects the target -- and
           // is retained, so a repeat of the same action repeats the reason.
           const reason = error instanceof Error ? error.message : String(error);
-          this.guard.recordFailure(proposal, reason);
+          const anchorMiss =
+            error instanceof AnchorMissError
+              ? { path: error.relative, revision: error.revision }
+              : undefined;
+          this.guard.recordFailure(proposal, reason, anchorMiss);
           failedThisTurn = true;
           this.report(results, {
             id,
             ok: false,
             output: reason,
+            ...(anchorMiss === undefined ? {} : { anchorMiss }),
           });
           continue;
         }
@@ -908,6 +945,7 @@ export class Run {
       this.report(results, {
         id: "final",
         ok: false,
+        completionRefused: true,
         output:
           "You reported the task as done, but the action in that same reply failed and nothing changed. Fix the failure first; do not report completion until the change is actually applied.",
       });

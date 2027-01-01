@@ -118,6 +118,7 @@ import {
   probeProvider,
   streamCompletion,
 } from "./provider.js";
+import { AnchorRecoveryWorklist } from "./recovery-worklist.js";
 import { createRepositoryModuleResolver, relatedRepository } from "./relationships.js";
 import {
   approvalChoice,
@@ -2517,6 +2518,7 @@ async function headless(
     }
   }
   const progress = new ProgressWatch();
+  const anchorRecovery = new AnchorRecoveryWorklist();
   const retries = new RetryBudget();
   let unchangedCompletions = 0;
   const commands =
@@ -2694,10 +2696,19 @@ async function headless(
             : `\n\n${formatForModel(report)}`;
         }
       }
+      const recoveryWorklist =
+        mode === "workspace"
+          ? anchorRecovery.observe(
+              result.results,
+              workspace,
+              run.snapshot().committed.length,
+              turn + 1 < maxTurns,
+            )
+          : null;
       messages.push({ role: "assistant", content: result.text });
       messages.push({
         role: "user",
-        content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
+        content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${recoveryWorklist ?? progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
       });
     }
   } catch (error) {
@@ -3015,6 +3026,7 @@ async function interactive(
       run.start(input);
       const usages: TurnUsage[] = [];
       const progress = new ProgressWatch();
+      const anchorRecovery = new AnchorRecoveryWorklist();
       const verificationCadence = new VerificationCadence();
       // Per input, not per session: each request gets its own budget, and a
       // repair that failed on the last task does not shorten the next one.
@@ -3122,9 +3134,18 @@ async function interactive(
                 : `\n\n${formatForModel(report)}`;
             }
           }
+          const recoveryWorklist =
+            mode === "workspace"
+              ? anchorRecovery.observe(
+                  result.results,
+                  workspace,
+                  run.snapshot().committed.length,
+                  turn + 1 < 12 && !run.snapshot().cancelled,
+                )
+              : null;
           transcript.push({
             role: "user",
-            content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
+            content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${recoveryWorklist ?? progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
           });
         }
       } catch (error) {
