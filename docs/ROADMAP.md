@@ -29,7 +29,13 @@ This roadmap applies to the current TypeScript product. See `STATUS.md` for the 
 - Measure bounded retry recovery rate and false-success rate on retained real repositories.
 - Make isolated execution the recommended unattended default after broader Docker/Podman validation.
 
-## 0.3 integration maturity
+## 0.3 trustworthy local coding
+
+The ordered [v0.3 development plan](NEXT_VERSION_V03.md) prioritizes trusted
+real-project evaluation, local-model setup and actual reliability before
+broadening integration. The following integration milestones remain planned.
+
+### Integration maturity
 
 - Extend the API beyond the shipped fail-closed `beforeCompletion` point without adding an approval bypass.
 - Add MCP transports, resources, and prompts only through equivalent permission, timeout, output, and audit boundaries.
