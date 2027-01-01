@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, opendirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as ts from "typescript-compiler";
 import { z } from "zod";
@@ -463,6 +463,75 @@ export class CheckedWorklist {
   ready(): boolean {
     return this.current() && this.active() < 0;
   }
+  /** Metadata-only refusal: guided mode must not silently omit ordinary project guidance. */
+  assertGuidedNoProjectGuidance(): void {
+    const refusal = () =>
+      fail("guided mode does not support project guidance; use ordinary reviewed worklist mode.");
+    const stat = (file: string) => {
+      try {
+        return lstatSync(file);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        return refusal();
+      }
+    };
+    if (canonicalFilesystemPath(this.workspace.root) !== this.canonical) refusal();
+    for (const name of ["AGENTS.md", "CLAUDE.md"]) {
+      if (stat(path.join(this.canonical, name)) !== null) refusal();
+    }
+    const forgeDir = path.join(this.canonical, ".forge");
+    const parent = stat(forgeDir);
+    if (parent === null) return;
+    if (!parent.isDirectory() || parent.isSymbolicLink()) refusal();
+    const stableDirectory = (file: string, before: NonNullable<ReturnType<typeof lstatSync>>) => {
+      const after = stat(file);
+      return (
+        after !== null &&
+        after.isDirectory() &&
+        !after.isSymbolicLink() &&
+        after.dev === before.dev &&
+        after.ino === before.ino
+      );
+    };
+    for (const name of ["instructions", "skills"]) {
+      if (!stableDirectory(forgeDir, parent)) refusal();
+      const directory = path.join(forgeDir, name);
+      const entry = stat(directory);
+      if (entry === null) continue;
+      if (!entry.isDirectory() || entry.isSymbolicLink()) refusal();
+      try {
+        // One entry suffices to refuse; never enumerate or read file contents.
+        const handle = opendirSync(directory);
+        try {
+          if (handle.readSync() !== null) refusal();
+        } finally {
+          handle.closeSync();
+        }
+      } catch {
+        refusal();
+      }
+      if (!stableDirectory(directory, entry) || !stableDirectory(forgeDir, parent)) refusal();
+    }
+    if (!stableDirectory(forgeDir, parent)) refusal();
+  }
+
+  /** Guided views are exact current owner snapshots, never inferred scope. */
+  guidedOwnerPaths(activeOnly = true): string[] {
+    this.assertGuidedNoProjectGuidance();
+    if (!this.current()) fail("guided owner scope is stale");
+    const active = activeOnly ? this.active() : -1;
+    return (active < 0 ? this.manifest.steps : [this.manifest.steps[active]!]).flatMap((step) =>
+      step.owners.map((owner) => owner.path),
+    );
+  }
+  guidedOwnerBytes(relative: string, activeOnly = true): Buffer {
+    if (!this.guidedOwnerPaths(activeOnly).includes(relative)) fail("not a current guided owner");
+    const bytes = exactBytes(this.workspace, this.canonical, this.indexed, relative, 16 * 1024);
+    if (bytes === null || revisionOfBytes(bytes) !== this.latest.get(relative) || !this.current())
+      fail("guided owner is stale, oversized or not a direct indexed file");
+    return bytes;
+  }
+
   /** Natural exhaustion only: all actions settled successfully, no previous
    * completion/verification or failure, and an actual last-turn owner edit.
    * Scope/currentness derives from the existing journal observer, not prose. */

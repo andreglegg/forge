@@ -42,7 +42,7 @@ for (let index = 0; index < argv.length; index += 1) {
   }
 }
 // An explicit native diagnostic must not contact the optional npm updater.
-if (command !== "worklist" && !argv.some((token) => token === "--native-probe" || token.startsWith("--native-probe="))) {
+if (command !== "worklist" && !argv.some((token) => token === "--native-probe" || token.startsWith("--native-probe=") || token === "--guided-edit" || token.startsWith("--guided-edit="))) {
   const { bootstrapUpdate } = await import("../dist/update.js");
   const update = await bootstrapUpdate({
     packageRoot: project,

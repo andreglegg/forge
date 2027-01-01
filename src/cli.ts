@@ -70,6 +70,7 @@ import {
   publishPullRequest,
   pullRequestTitle,
 } from "./github.js";
+import { GuidedEditing, guidedCompletion } from "./guided-edit.js";
 import { formatHookFailure, type HookReport, runProjectHooks } from "./hooks.js";
 import { projectInstructionItems, projectSkillItems } from "./instructions.js";
 import {
@@ -181,6 +182,7 @@ const USAGE = [
   "Commands:",
   "  forge run <task>         one shot, exits 0 on success",
   "  forge run <task> --worklist <json>  opt-in reviewed existing-file scope; no resume",
+  "  --guided-edit  one short exact source-card action per reviewed text turn",
   "  forge plan <task>        inspect and produce a plan without effects",
   "  forge worklist prepare <task> --draft <json> [--out <root.json>]  offline manifest preview",
   "  forge worklist validate <task> --manifest <json>  offline review; never execute",
@@ -961,6 +963,7 @@ async function oneTurn(
   tracePath: string | null,
   native: boolean,
   batchActions: boolean,
+  guided?: GuidedEditing,
 ): Promise<{
   text: string;
   final: string | null;
@@ -979,12 +982,21 @@ async function oneTurn(
   // nothing below this line can tell which ran.
   let raw = "";
   let turn: TurnIntent;
-  const compaction = compactTranscriptReported(messages, transcriptBudgetChars(config));
+  const compaction =
+    guided === undefined
+      ? compactTranscriptReported(messages, transcriptBudgetChars(config))
+      : { messages: guided.messages(), report: null };
   const requestMessages = compaction.messages;
   // Recorded only when the transcript was actually altered, so a turn that fit
   // its budget stays silent in the journal.
   if (compaction.report !== null) run.recordCompaction(compaction.report);
-  if (native) {
+  let guidedDecoded: ReturnType<GuidedEditing["decode"]> | undefined;
+  if (guided !== undefined) {
+    raw = await guidedCompletion(config, requestMessages, signal);
+    onDelta(raw);
+    guidedDecoded = guided.decode(raw);
+    turn = guidedDecoded.turn;
+  } else if (native) {
     const codec = new NativeCodec();
     for await (const delta of streamNative(config, requestMessages, { signal })) {
       if (delta.text) {
@@ -1024,7 +1036,7 @@ async function oneTurn(
     try {
       appendFileSync(
         target,
-        `${JSON.stringify({ raw, proposals: turn.proposals, decodedProposalCount, droppedProposalCount: bounded.dropped, repairs: turn.repairs, final: turn.final })}\n`,
+        `${JSON.stringify({ raw, proposals: turn.proposals, decodedProposalCount, droppedProposalCount: bounded.dropped, repairs: turn.repairs, final: turn.final, ...(guided === undefined ? {} : { guided: true }) })}\n`,
         "utf8",
       );
     } catch {
@@ -1033,6 +1045,8 @@ async function oneTurn(
     }
   }
   const outcome = await run.submit({ ...turn, repairs: turn.repairs });
+  if (guided !== undefined && guidedDecoded !== undefined)
+    guided.settle(guidedDecoded, outcome.results);
   // The transcript gets the *canonical* rendering, not `raw`. See renderTurn.
   return {
     text: renderTurn(turn),
@@ -1040,7 +1054,7 @@ async function oneTurn(
     results: outcome.results,
     finished: outcome.finished,
     stalled: outcome.stalled === true,
-    guardNotice: bounded.notice,
+    guardNotice: guidedDecoded?.notice ?? bounded.notice,
     committedMutation: outcome.results.some(
       (result) =>
         result.ok &&
@@ -1135,6 +1149,50 @@ export async function main(
     return 2;
   }
   const requestedWorklist = options["worklist"];
+  const guidedRequested = argv.some(
+    (token) => token === "--guided-edit" || token.startsWith("--guided-edit="),
+  );
+  if (guidedRequested) {
+    const allowed = new Set([
+      "guided-edit",
+      "worklist",
+      "repo",
+      "url",
+      "model",
+      "profile",
+      "context",
+      "max-tokens",
+      "max-turns",
+      "temperature",
+      "tpm",
+      "api-key-env",
+      "yes",
+      "json",
+      "stream-json",
+    ]);
+    const flags = argv.filter((token) => token.startsWith("--"));
+    if (
+      options["guided-edit"] !== true ||
+      typeof requestedWorklist !== "string" ||
+      command !== "run" ||
+      mode !== "workspace" ||
+      new Set(flags).size !== flags.length ||
+      flags.some((flag) => !allowed.has(flag.slice(2))) ||
+      ["context", "max-tokens", "max-turns"].some(
+        (name) => options[name] !== undefined && !/^[1-9][0-9]{0,8}$/.test(String(options[name])),
+      ) ||
+      Object.entries(options).some(([name, value]) =>
+        ["guided-edit", "yes", "json", "stream-json"].includes(name)
+          ? value !== true
+          : typeof value !== "string" || !value.trim(),
+      )
+    ) {
+      io.err(
+        "Guided edit requires explicit reviewed worklist, headless text workspace run and supported flags.",
+      );
+      return 2;
+    }
+  }
   if (
     argv.some(
       (token) =>
@@ -1341,6 +1399,7 @@ export async function main(
   // worklist and before model discovery or provider preflight. The exact same
   // value is later consumed from the receipt by the headless loop.
   let checkedWorklist: CheckedWorklist | undefined;
+  let guidedEditing: GuidedEditing | undefined;
   if (typeof requestedWorklist === "string") {
     try {
       checkedWorklist = CheckedWorklist.load(
@@ -1350,6 +1409,11 @@ export async function main(
         project,
         worklistTurnBudget(options["max-turns"]),
       );
+      if (guidedRequested) {
+        if (profile.native === true)
+          throw new Error("Guided edit requires an explicitly text-compatible profile.");
+        guidedEditing = new GuidedEditing(checkedWorklist, rest.join(" ").trim(), config);
+      }
     } catch (error) {
       io.err(error instanceof Error ? error.message : String(error));
       return 2;
@@ -2198,6 +2262,7 @@ export async function main(
           undefined,
           mcp,
           checkedWorklist,
+          guidedEditing,
         );
       }
       let isolated: IsolatedWorktree;
@@ -2585,6 +2650,7 @@ async function headless(
   channel?: RunChannel,
   mcp: McpManager | null = null,
   worklist?: CheckedWorklist,
+  guided?: GuidedEditing,
 ): Promise<number> {
   if (!task) {
     io.err("forge run needs a task description.");
@@ -2603,7 +2669,16 @@ async function headless(
       ? effects
       : {
           ...effects,
-          authorize: (proposal) => worklist.authorize(proposal),
+          authorize: (proposal) => {
+            if (guided !== undefined) {
+              try {
+                worklist.assertGuidedNoProjectGuidance();
+              } catch {
+                return "Guided project guidance appeared; stop and use ordinary reviewed worklist.";
+              }
+            }
+            return worklist.authorize(proposal);
+          },
         },
     options["yes"] === true,
   );
@@ -2663,12 +2738,18 @@ async function headless(
     mcp === null ? null : mcp.tools(),
     worklist !== undefined,
   );
-  const context = await taskContext(
-    workspace,
-    task,
-    taskContextBudgetChars(config, prompt.length + task.length + (worklist?.notice().length ?? 0)),
-    options["task-packet"] === true,
-  );
+  const context =
+    guided !== undefined
+      ? { text: "" }
+      : await taskContext(
+          workspace,
+          task,
+          taskContextBudgetChars(
+            config,
+            prompt.length + task.length + (worklist?.notice().length ?? 0),
+          ),
+          options["task-packet"] === true,
+        );
   const messages: Message[] = [
     { role: "system", content: prompt },
     { role: "user", content: `${context.text}\n\n${task}${worklist?.notice() ?? ""}` },
@@ -2730,6 +2811,7 @@ async function headless(
         tracePath,
         native,
         options["batch-actions"] === true,
+        guided,
       );
       usages.push(meter.finish());
       if (
@@ -2760,6 +2842,7 @@ async function headless(
             run.reopen("completion reported with nothing committed");
             messages.push({ role: "assistant", content: result.text });
             messages.push({ role: "user", content: NOTHING_CHANGED });
+            guided?.note("Completion refused: no actual edit committed.");
             continue;
           }
           // Told once, and it repeated the claim. Spending the remaining turns
@@ -2773,6 +2856,7 @@ async function headless(
             break;
           }
           run.reopen("reviewed worklist has pending owner edits");
+          guided?.note("Completion refused: reviewed owner edits remain.");
           messages.push({ role: "assistant", content: result.text });
           messages.push({
             role: "user",
@@ -2891,6 +2975,7 @@ async function headless(
         // The model said done and the project disagreed. Its claim is
         // withdrawn and the failure goes back as the next observation.
         run.reopen();
+        guided?.note("Configured verification failed; inspect the reviewed owner code.");
         messages.push({ role: "assistant", content: result.text });
         messages.push({ role: "user", content: outcome.objection });
         continue;
@@ -3082,6 +3167,9 @@ async function headless(
       : { verification: { status: "not-run", reason: "analysis-only mode" } }),
     usage: { ...usage, actions },
     state: run.snapshot(),
+    ...(guided === undefined
+      ? {}
+      : { guidedEdit: { version: 1, scope: "reviewed-existing-owners" } }),
     ...(finalWorklistStatus === undefined
       ? {}
       : {
