@@ -25,6 +25,29 @@ export FORGE_MODEL=qwen3-coder-30b-a3b-instruct-q4_k_m
 forge doctor                                    # models, active runtime, verifier
 ```
 
+For a fresh project, save an explicit local endpoint once rather than passing
+it on every run:
+
+```sh
+# Example: a running Ollama server; use your server's actual /v1 URL
+forge init --url http://127.0.0.1:11434/v1
+forge doctor --catalog-only  # GET model list only; does not check generation
+forge doctor                 # checks a minimal completion as well
+forge                        # uses the saved endpoint
+```
+
+LM Studio and llama.cpp can use their own configured port in the same command.
+Omit `--model` to use endpoint discovery, or pass an exact advertised ID to
+pin it. Set `--api-key-env NAME` only if the server needs a credential; never
+pass the secret itself. Init is offline and only saves explicit flags (not
+inherited environment variables, default model names, or keys). Existing
+`forge.json` files are not overwritten; conflicting init settings return an
+error. To change an existing project, edit its config or select a profile.
+Doctor shows advertised IDs and context where available. An HTTP-200 error
+or empty, whitespace-only or malformed completion is not reported as a healthy runtime. A nonblank reasoning-only first token confirms generation, not tool/protocol competence. A catalog
+check is deliberately not proof that a model can generate. No endpoint scans,
+model downloads, server installations, or cloud fallback are performed.
+
 Per-project, commit a `forge.json` at the repo root. Named profiles let one
 project switch between local models without repeating fragile flags:
 
