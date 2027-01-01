@@ -59,6 +59,34 @@ loopback server `19cb0588c734b9629815062e88cf23db9d920f8fc7892d6e9868878127c2240
 installed terminal smoke `529f60f44e1ac8e8fa5114d433ea8f5dfa97c3a725f2bf49861d548c5db7357e`.
 These identify the retained local evidence, not downloadable npm assets.
 
+### Independent varied-workflow qualification: no full passes
+
+The frozen practical default-text comparison used public baseline `ad983a3d6281f7cca21c123fb5e98926ad7ee206` (tree `6c4f1a2087d4f737da518f335047553c7bf46f34`) and exact nominated #58 runtime `a9b3a1635d6fd8502a426e6499b2711c9f563c37` (tree `e33e3b1dc5a7d8a80f33059bb902527013f5a1d1`), both separately installed local packages. Same pinned Ministral 3B Q4_K_M/llama.cpp CPU runtime and predeclared practical sampling profile above: context 4096, cap 256 output, six turns, seed42, temp0, one CPU/batch thread, GPU0, parallel1, 6.5 GiB available-memory prelaunch, 1.5 GiB watchdog floor, 8 GiB disk buffer, 360 s per arm. Order T baseline/candidate, P candidate/baseline, J baseline/candidate. Exactly one attempt each; no paid inference or post-result tuning.
+
+Three fresh synthetic but varied workflow fixtures: T shipping quote in a TypeScript monorepo with alias/shared dependency and rounding/discount invariants; P Python CSV reconciliation with Unicode normalization, aggregation, order and atomic error behavior; J persistent JSON notes CLI with actual independent process invocations, IDs, validation and persistence. Independent external graders and guarded finite safe after-images; known-good/partial/wrong/false-completion scripted proofs on both actual packages were frozen before inference, with separate installed restart control. This is not untrusted real-repository isolation or unrestricted coding: the finite guard can reject a correct unlisted after-image. The Python caller proposal was guard-refused once in each actual arm. The loopback relay and constrained filesystem/commands are not a comprehensive network namespace sandbox.
+
+| Task | Baseline elapsed / turns | Candidate elapsed / turns | External pass; qualified |
+| --- | ---: | ---: | --- |
+| T | 331.661 s / 6 | 340.069 s / 6 | Neither |
+| P | 335.201 s / 6 | 308.383 s / 6 | Neither |
+| J | 228.197 s / 5 | 234.190 s / 5 | Neither |
+
+Both source versions **0/3 external code pass and 0/3 qualified**. All six CLI exit1, zero committed edits, zero configured verification children, zero false terminal successes, protected files unchanged, all servers exit0. J state.done:true was a failed terminal state (ok:false), not task completion. Exact aggregate 1777.701 s, 34 streamed turns, 46 total requests including catalog/health; 16 of 17 paired decoded response texts identical. T repeated malformed/combined READ+EDIT, fabricated old code and truncated replacement; P read/proposal loops and wrong or nonexistent anchors; J orphan edit marker blocks, fabricated code and repeated unsupported completion. The observed failures do not justify weaker safety or automatic anchor repair. They also do not negate the separate earlier opt-in reviewed-worklist code-level success; that used different tasks and scope. These are honest failures of this bounded default-text practical profile, not a model ranking, release qualification, or proof of broad improvement. Next investigate an explicit user-selected guided short-edit workflow, with exact revision-bound source views and existing ordinary approval/previews/checks, before another predeclared varied trial. No changes or actual reruns authorized by this receipt.
+
+SHA-256 aggregate `5dc4761b999242237616948ece0e86a3d291406ba9fec27e944a2ea78ce84bd0`; spec `d6789d64478306371f903dd6fad4cf2eab2d223aeff920e9f7e699ea72d2d459`; proof index `b8eeb81e2ae432761b567ace8ed7e3d85a4fc5987a09b4b686b990c2ddbbd336`; fixtures `6c02fe9a6264582798361774e529136cc5dfc91390f1b4de57f6af41a1549c13`; driver `fb6cdc46cb131b27ba2baf826851eee459558274531e3cc8c214596f1eee727b`; guard `b85aa9a6af7b87fb030cadb5aa7942b1a6783f8ca539b8cefe3f2410a9285783`; launch `4c333ceb5295a6d6470d6958090bc5d1647efff33de55f26edf820eae3f77825`; grader launcher `086860198ca503f77c6b3c76560a03950b867a78ff2fc57d4f26ffb5f48a5aba`. All 298 files in actual aggregate independently hash-checked. Installed artifacts:
+
+- B tarball `efd793150c761dd06d1876f7db1534931f8990b8f158f29fec7a6bc9511df085`; consumer lock `706776488fe5cde73e8592b7c8cc43d081450886bcb575bfb1091e018df503ca`.
+- C tarball `645ef7f03741b7dbe5d379e344f3ce056376938116b7126c82da7e098d44fb33`; consumer lock `5acdca10595a91b55ead05e716cdabb8b251b7ba23c12618773ba2bec4ff7a01`.
+
+Actual per-arm summary/wire identities:
+
+- T B: summary `d5bf7a668342cff8ce149b69052458fcb876577e1a6dd03f7b5aa7f48c3d72b0`; wire `5f35f7b03c6878f5e5c3b85b140d3797d151b4fe6567fae29d5017daebbdcc2f`.
+- T C: summary `b73f0182c73e3e687545f29a4c70efd84c65ef0a6221cf9e5d6c5e01930986d2`; wire `49a5da8c296a67479eb71c3b04895b4767e0d54c4a273050324eda63632984e8`.
+- P C: summary `d8066f84cfcd4c3d92a714392030f51df273bd6eac1dcf149fc3a7d1f8890b7f`; wire `57e382bb4e0d13c4c7eb7b2975f39f77e1cbbec942eaf682976782428d785fd0`.
+- P B: summary `227003231caaa986c34168a88f8a5eec4ec141faa95a7b238bd795580252810f`; wire `1c7a3ab036de37be4b99cb4e1f9a565fe77c06b012b967c5213dcb8f408f6db0`.
+- J B: summary `a5177de6ee8ef24975e81b1ba4434bc528232650e68300aa6bc4afd6c417025f`; wire `aef8ad74320c7ba547fa2618c2b619dcaf9c267c9f2999a78488fc92c3e48f9d`.
+- J C: summary `5ea2947b4285386cf9a4f06badb1ce0947a8c65da1ef5c9fc6e2975a907cb8c1`; wire `a7e9c24f6d87413024f3ee61643feb82138fad451e91bb6b5d2983b757d2ad3f`.
+
 ### Try it without replacing the installed stable version
 
 On a development machine with Node22/24 and an available local endpoint,
