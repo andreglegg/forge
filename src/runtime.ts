@@ -37,8 +37,21 @@ import {
 // Events and commands
 // ---------------------------------------------------------------------------
 
+/** A read-only receipt marker for opt-in worklist sessions. No approvals or
+ * resumable state are serialized here. */
+export interface WorklistReceipt {
+  readonly version: 1;
+  readonly manifestSha256: string;
+  readonly taskSha256: string;
+  readonly maxTurns: number;
+  readonly steps: readonly {
+    readonly id: string;
+    readonly paths: readonly string[];
+    readonly checks: readonly number[];
+  }[];
+}
 export type RunEvent =
-  | { type: "run.started"; seq: number; task: string }
+  | { type: "run.started"; seq: number; task: string; worklist?: WorklistReceipt }
   | { type: "turn.started"; seq: number; turn: number }
   /** Ephemeral: never journalled, safe to drop. */
   | { type: "model.delta"; seq: number; text: string }
@@ -655,8 +668,8 @@ export class Run {
     this.bus.publish(full);
   }
 
-  start(task: string): void {
-    this.emit({ type: "run.started", task });
+  start(task: string, worklist?: WorklistReceipt): void {
+    this.emit({ type: "run.started", task, ...(worklist === undefined ? {} : { worklist }) });
   }
 
   /** Presentation only. Never journalled. */

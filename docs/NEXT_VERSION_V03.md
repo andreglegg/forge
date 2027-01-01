@@ -106,6 +106,12 @@ Both arms made three wrong caller-only edit proposals that the frozen safety all
 
 Frozen experiment SHA-256 receipts: spec `52a3b2f150d968cff7827d7d752c019ceb544280c1911822b8b87cb9942d2e55`; driver `6c4c6a0abb3da83e0c268e657f3f1877d66bdcf06fd9ea81c2e33bfa88dfaffc`; approval allowlist `3a11567ad3ec08e92fdd7d3258423e6a5f06a516be1ca4142ffccf6b547477fa`; independent verifier `378f2f50145f3f0095bb04371dcabec5fb5c8b2a551ef8af85594ffaf4475c99`; common trace `ef8f263a740d2c1f771dc02949b1e4588cb6233fdc8e1ec9f93f75697f692b0d`; common journal `86a1837cbe1ea352d7130358d423b71315afd255128bfd5feda48794b7b14436`.
 
+### Checked worklist, explicit opt-in first slice
+
+The independent article result did not exercise anchor recovery and did not establish a reliable automatic semantic decomposition mechanism. A reviewed worklist is a separate explicit scope constraint. Proposal SHA-256 `d666d748d473a82013798b0c95cea053bd5ea797d62f0bdc4e108baed680833b`; the first executable slice intentionally defers model-generated plans and durable resume. It binds the exact task/config/manifest, current owner and declared protected checker revisions; strict limits and exact indexed direct file identity are validated before provider contact. The existing Run actor and approval gate retain all mutation authority. Only approved recorded owner changes count as edited, not checked. The ordinary authoritative configured commands and exact existing confirmations must pass on matching current revisions before checked status; no new commands/turns, no guessed ownership or model-written assertion of success. Incompatible effects are refused rather than silently supported. An interrupted worklist run yields a historical receipt; resume is refused instead of renewing budget. See `USING_FORGE.md` for the intentionally limited manifest format and user-facing workflow.
+
+The offline mechanism tests use independent two-file checks and actual CLI turns, including refused out-of-scope actions, duplicate/unsafe/stale input, partial edits, approval denial, reverts, green-but-mutating checker, wrong/incomplete/cancelled reports, and process interruption. No model rerun or paid service; this is not evidence of actual-model improvement or automated planning.
+
 ## No-paid-compute development and evaluation
 
 1. Dot Cloud checkout only: `npm ci`, `npm run check`, `npm run build`, `npm pack --dry-run`, `node bin/forge replay bench/traces/`. No model keys required. All deterministic tests run before promotion, including negative controls.
