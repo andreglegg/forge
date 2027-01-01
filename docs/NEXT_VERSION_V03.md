@@ -2,29 +2,41 @@
 
 Status: development plan, not a published version. Baseline: `ad983a3d6281f7cca21c123fb5e98926ad7ee206` (0.2.2 public alpha). Keep the current CLI, local-first/provider-neutral architecture, permission model, journals and explicit promotion. No default paid service or cloud fallback.
 
-## Latest integrated candidate handoff (#58)
+## Integrated candidate handoff
 
-**One nominated runtime candidate**, not 19 alternative product builds: the
-stacked draft review history #40–58 ends at [PR #58](https://github.com/andreglegg/forge/pull/58),
-exact remote `a9b3a1635d6fd8502a426e6499b2711c9f563c37`, tree
-`e33e3b1dc5a7d8a80f33059bb902527013f5a1d1` (reviewed local `8090f7c47b1f496cba55fb3b0bdde3801dece110`).
-The installed package is still named/versioned 0.2.2; no main merge, tag,
-v0.3 release, npm publish or global install. All six [automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53095781501)
-passed on Linux/macOS/Windows Node22/24: clean npm ci, check, build, pack dry-run.
-Local exact check and prepack each passed 786 tests with five historical skips.
+**One nominated runtime candidate**, [PR #61](https://github.com/andreglegg/forge/pull/61),
+exact remote `40e5b075ebcd0d20db26ba97bd665a4f173500eb`, tree
+`52820aa6ef9c14ce9ed2ae67c3da4790f8bfcaa5`. The stacked draft review
+history #40–61 is retained; earlier checkpoints below are historical
+evidence, not alternative product builds. The package is still 0.2.2;
+no main merge, release, npm publish or global install. All six
+[automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53103832823)
+passed on Linux/macOS/Windows Node22/24. Exact local check and prepack:
+875 tests passed, five historical skips; 15 built CLI scenarios and
+17 recorded wire replays produced their expected outcomes. The final
+actual guided comparison below used an independently installed local
+package, not just the source checkout.
 
-The integrated changes deliver a stronger independent persistence grader,
-local endpoint setup and honest health checks, mode-specific completion,
-narrow anchored text recovery, durable request history, explicit TypeScript
-path context, strict edit integrity, reviewed worklists with deterministic
-offline preparation, native capability diagnostics, and a bounded final-turn
-configured-check receipt. Default text mode remains; no automatic native mode
-selection, cloud fallback, model downloads, approval override, extra model
-turns or fabricated success. Worklist resume and automatic plan generation
-remain unsupported. Historical checkpoints and their narrower source identities
-below are retained for audit, not alternative recommendations.
+The integrated candidate adds a stronger independent persistence grader,
+local endpoint onboarding and honest health checks, mode-specific completion,
+narrow anchored recovery, durable request history, TypeScript path context,
+strict edit integrity, reviewed worklists with offline preparation, a
+native capability diagnostic, and bounded final-turn verification evidence.
+Guided short edits are explicitly experimental; **ordinary text remains
+the default**. No automatic native/guided switch, cloud fallback, approval
+override, model downloads, extra model turns or fabricated success.
+Worklist resume and automatic semantic plan generation remain unsupported.
+Deterministic mechanism and platform CI evidence is substantial; independent
+actual small-model task completion is still inconsistent. This is a review
+candidate, not release-ready.
 
-### Independent installed-package acceptance
+### Independent installed-package acceptance (#58 historical checkpoint)
+
+At [PR #58](https://github.com/andreglegg/forge/pull/58), exact remote
+`a9b3a1635d6fd8502a426e6499b2711c9f563c37`, tree
+`e33e3b1dc5a7d8a80f33059bb902527013f5a1d1` (local `8090f7c`),
+all six [automatic CI jobs](https://github.com/andreglegg/forge/actions/runs/53095781501)
+passed. Local check and prepack each passed 786 tests with five historical skips.
 
 Fresh Git archive of the reviewed exact tree, unrelated disposable Linux
 consumer, existing cached lock-integrity dependencies, local package build
@@ -61,7 +73,7 @@ These identify the retained local evidence, not downloadable npm assets.
 
 ### Independent varied-workflow qualification: no full passes
 
-The frozen practical default-text comparison used public baseline `ad983a3d6281f7cca21c123fb5e98926ad7ee206` (tree `6c4f1a2087d4f737da518f335047553c7bf46f34`) and exact nominated #58 runtime `a9b3a1635d6fd8502a426e6499b2711c9f563c37` (tree `e33e3b1dc5a7d8a80f33059bb902527013f5a1d1`), both separately installed local packages. Same pinned Ministral 3B Q4_K_M/llama.cpp CPU runtime and predeclared practical sampling profile above: context 4096, cap 256 output, six turns, seed42, temp0, one CPU/batch thread, GPU0, parallel1, 6.5 GiB available-memory prelaunch, 1.5 GiB watchdog floor, 8 GiB disk buffer, 360 s per arm. Order T baseline/candidate, P candidate/baseline, J baseline/candidate. Exactly one attempt each; no paid inference or post-result tuning.
+The frozen practical default-text comparison used public baseline `ad983a3d6281f7cca21c123fb5e98926ad7ee206` (tree `6c4f1a2087d4f737da518f335047553c7bf46f34`) and exact nominated #58 runtime `a9b3a1635d6fd8502a426e6499b2711c9f563c37` (tree `e33e3b1dc5a7d8a80f33059bb902527013f5a1d1`), both separately installed local packages. Same pinned Ministral 3B Q4_K_M/llama.cpp CPU runtime and predeclared practical sampling profile: context 4096, cap 256 output, six turns, seed42, temp0, one CPU/batch thread, GPU0, parallel1, 6.5 GiB available-memory prelaunch, 1.5 GiB watchdog floor, 8 GiB disk buffer, 360 s per arm. Order T baseline/candidate, P candidate/baseline, J baseline/candidate. Exactly one attempt each; no paid inference or post-result tuning.
 
 Three fresh synthetic but varied workflow fixtures: T shipping quote in a TypeScript monorepo with alias/shared dependency and rounding/discount invariants; P Python CSV reconciliation with Unicode normalization, aggregation, order and atomic error behavior; J persistent JSON notes CLI with actual independent process invocations, IDs, validation and persistence. Independent external graders and guarded finite safe after-images; known-good/partial/wrong/false-completion scripted proofs on both actual packages were frozen before inference, with separate installed restart control. This is not untrusted real-repository isolation or unrestricted coding: the finite guard can reject a correct unlisted after-image. The Python caller proposal was guard-refused once in each actual arm. The loopback relay and constrained filesystem/commands are not a comprehensive network namespace sandbox.
 
@@ -71,7 +83,7 @@ Three fresh synthetic but varied workflow fixtures: T shipping quote in a TypeSc
 | P | 335.201 s / 6 | 308.383 s / 6 | Neither |
 | J | 228.197 s / 5 | 234.190 s / 5 | Neither |
 
-Both source versions **0/3 external code pass and 0/3 qualified**. All six CLI exit1, zero committed edits, zero configured verification children, zero false terminal successes, protected files unchanged, all servers exit0. J state.done:true was a failed terminal state (ok:false), not task completion. Exact aggregate 1777.701 s, 34 streamed turns, 46 total requests including catalog/health; 16 of 17 paired decoded response texts identical. T repeated malformed/combined READ+EDIT, fabricated old code and truncated replacement; P read/proposal loops and wrong or nonexistent anchors; J orphan edit marker blocks, fabricated code and repeated unsupported completion. The observed failures do not justify weaker safety or automatic anchor repair. They also do not negate the separate earlier opt-in reviewed-worklist code-level success; that used different tasks and scope. These are honest failures of this bounded default-text practical profile, not a model ranking, release qualification, or proof of broad improvement. Next investigate an explicit user-selected guided short-edit workflow, with exact revision-bound source views and existing ordinary approval/previews/checks, before another predeclared varied trial. No changes or actual reruns authorized by this receipt.
+Both source versions **0/3 external code pass and 0/3 qualified**. All six CLI exit1, zero committed edits, zero configured verification children, zero false terminal successes, protected files unchanged, all servers exit0. J state.done:true was a failed terminal state (ok:false), not task completion. Exact aggregate 1777.701 s, 34 streamed turns, 46 total requests including catalog/health; 16 of 17 paired decoded response texts identical. T repeated malformed/combined READ+EDIT, fabricated old code and truncated replacement; P read/proposal loops and wrong or nonexistent anchors; J orphan edit marker blocks, fabricated code and repeated unsupported completion. The observed failures do not justify weaker safety or automatic anchor repair. They also do not negate the separate earlier opt-in reviewed-worklist code-level success; that used different tasks and scope. These are honest failures of this bounded default-text practical profile, not a model ranking, release qualification, or proof of broad improvement. This motivated the explicit guided short-edit comparison recorded below; no changes or actual reruns authorized by this receipt.
 
 SHA-256 aggregate `5dc4761b999242237616948ece0e86a3d291406ba9fec27e944a2ea78ce84bd0`; spec `d6789d64478306371f903dd6fad4cf2eab2d223aeff920e9f7e699ea72d2d459`; proof index `b8eeb81e2ae432761b567ace8ed7e3d85a4fc5987a09b4b686b990c2ddbbd336`; fixtures `6c02fe9a6264582798361774e529136cc5dfc91390f1b4de57f6af41a1549c13`; driver `fb6cdc46cb131b27ba2baf826851eee459558274531e3cc8c214596f1eee727b`; guard `b85aa9a6af7b87fb030cadb5aa7942b1a6783f8ca539b8cefe3f2410a9285783`; launch `4c333ceb5295a6d6470d6958090bc5d1647efff33de55f26edf820eae3f77825`; grader launcher `086860198ca503f77c6b3c76560a03950b867a78ff2fc57d4f26ffb5f48a5aba`. All 298 files in actual aggregate independently hash-checked. Installed artifacts:
 
@@ -87,85 +99,169 @@ Actual per-arm summary/wire identities:
 - J B: summary `a5177de6ee8ef24975e81b1ba4434bc528232650e68300aa6bc4afd6c417025f`; wire `aef8ad74320c7ba547fa2618c2b619dcaf9c267c9f2999a78488fc92c3e48f9d`.
 - J C: summary `5ea2947b4285386cf9a4f06badb1ce0947a8c65da1ef5c9fc6e2975a907cb8c1`; wire `a7e9c24f6d87413024f3ee61643feb82138fad451e91bb6b5d2983b757d2ad3f`.
 
-### Try it without replacing the installed stable version
+### Independent guided qualification: no coding benefit demonstrated
 
-On a development machine with Node22/24 and an available local endpoint,
-clone the nominated draft branch in a new directory and verify the exact
-commit before building. This example uses POSIX shell and expects the
-dependency cache to be populated for offline installation. If it isn't,
-stop or obtain the ordinary dependencies separately from their verified lock;
-this workflow does not require purchasing model inference. Keep the global
-Forge installation unchanged.
+On exact #61, one installed package was used for both ordinary reviewed
+worklist (O) and explicit guided (G). Two fresh synthetic fixtures:
+A single-owner tag normalization (including JavaScript lowercase and encounter-order constraints)
+and B two-owner pure HTTP-retry policy (integer status/attempt rules).
+Both modes received identical task, reviewed owner/check hints and finite
+guard. Known-good and negative installed controls preceded inference.
+Same pinned Ministral 3B Q4_K_M (SHA `9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8`)
+and llama.cpp b13876 CPU runtime (archive SHA
+`c6d9e1fc078b2e0de8321f014c93356b2495ccc4522482e255e5f45b161c4fe5`),
+4096 context, 256 output, six turns, seed42, temperature0, one CPU/batch
+thread, GPU0, parallel1. One predeclared attempt each, order A-O/A-G/B-G/B-O,
+no retry, no paid inference.
+
+| Task/mode | Elapsed | Prompt tokens across six streamed turns | External grade / Forge exit |
+| --- | ---: | ---: | --- |
+| A ordinary | 246.575 s | 9,214 | 1 / 1 |
+| A guided | 78.852 s | 2,132 | 1 / 1 |
+| B guided | 64.448 s | 1,994 | 1 / 1 |
+| B ordinary | 252.511 s | 10,439 | 1 / 1 |
+
+Both modes **0/2 independent passes and 0/2 qualified completions**. All
+four arms made no committed edits, ran no configured checker, reported no
+false success, preserved protected inputs and ended with server exit0.
+24 streamed turns, 32 total requests including health/catalog, 23 stop
+and one length finish, 642.387 seconds aggregate measured wall time.
+Guided repeated the literal illustrated `VIEW o1 1 END` on 12/12 turns,
+never PATCH; existing repeated-action refusal held. Ordinary A repeatedly
+combined read and edit before seeing the actual source. Ordinary B had
+two guard-denied proposals accepting 429–599 including incorrect 430–499,
+as well as fabricated anchors and read/edit ordering failures. The finite
+after-image guard can reject an unlisted valid edit; these two actual
+denials were demonstrably wrong. The compact prompts consumed fewer
+observed prompt tokens (4,126 vs 19,653) and guided arms took 143.300 s
+vs 499.087 s ordinary (~3.48x lower elapsed), but both failed to edit.
+This is **not** faster successful coding, a causal explanation of the
+literal-copy behavior, model ranking or release qualification. Keep guided
+experimental and opt-in; no repeated trial or prompt tuning on these tasks.
+
+Evidence SHA-256: installed tarball
+`d879af6a11b5e82ac40b052f18b68fc5e4e85341971ef5b626be4548242e42e4`,
+consumer lock `f926d99847b646883acc50e296c14be31db18a3b4c0128d12d11ad3b4905b604`,
+frozen spec `28a8579a25d85c9bba6b30f79bbd9eaaba26913e7c6494e2d161678255d80ccc`,
+proof index `9ae16047cbeb809c9def1e258262a8b40e345220e1c89f2b56c4af06f7de0e5f`,
+aggregate actual receipt `1b8995847c77ec01ead517a1484f2924ae0595cbc5321ce922359f468a101734`
+with all 205 indexed evidence files independently hash-checked. Per-arm
+summary hashes: A-O `fb26438856eb569085fc3795c47b011c9a5900c03d2fd33bdfa57463f07aa2ff`;
+A-G `0ae29ce4e610ff2acce15164f05591c205fe8db73245edfaa2d7d1a9cb926b72`;
+B-G `b9a44ae7316accb1963822348b7b237ed0709ca9f0867103b408918c3cbb96b2`;
+B-O `e18570def20d4d65e75aa15e419e5205844ac910c1374a48f8fce0255204b6e8`.
+These identify retained evidence, not downloadable npm artifacts.
+
+### Try the source-pinned candidate without replacing stable Forge
+
+Use Node >=22.12 (Node22/24 CI), Git and an already running local
+OpenAI-compatible endpoint. Build in a separate directory; the global
+package is untouched. This POSIX example expects a populated cache.
+If offline dependency resolution fails, stop or obtain ordinary dependencies
+from their verified lock; no paid model service is required.
 
 ```sh
 set -eu
 work=$(mktemp -d)
-git clone --single-branch --branch codex/forge-v03-worklist-terminal-check \
+git clone --single-branch --branch codex/forge-v03-guided-edit \
   https://github.com/andreglegg/forge.git "$work/source"
 cd "$work/source"
-test "$(git rev-parse HEAD)" = a9b3a1635d6fd8502a426e6499b2711c9f563c37
+git checkout --detach 40e5b075ebcd0d20db26ba97bd665a4f173500eb
+test "$(git rev-parse HEAD)" = 40e5b075ebcd0d20db26ba97bd665a4f173500eb
+test "$(git rev-parse 'HEAD^{tree}')" = 52820aa6ef9c14ce9ed2ae67c3da4790f8bfcaa5
 npm ci --offline --no-audit --no-fund
 npm run check
 npm run build
-npm pack --ignore-scripts --cache "$work/pack-cache" --pack-destination "$work"
-mkdir "$work/consumer"
-npm install --prefix "$work/consumer" --offline --ignore-scripts --no-audit --no-fund \
-  "$work/aglegg-forge-harness-0.2.2.tgz"
-candidate="$work/consumer/node_modules/@aglegg/forge-harness/bin/forge"
-FORGE_AUTO_UPDATE=0 node "$candidate" --version
+candidate="$work/source/bin/forge"
+export FORGE_AUTO_UPDATE=0
+node "$candidate" --version
 ```
 
-A new build may have a different tarball hash; do not call it the independently
-tested tarball. The above checks exact source and builds a new local artifact.
-The simple offline install can refuse missing registry metadata; the retained
-acceptance used exact cached lock-integrity runtime dependencies. Use the
-candidate's executable rather than the global command; test against a
-disposable copy of a project, no production data. Use the endpoint's real
-loopback URL and advertised model ID with `doctor --catalog-only` first;
-ordinary doctor makes a minimal generation request, and the optional
-`doctor --native-probe` makes a synthetic native request but executes no tool.
-Then try a small bounded edit with existing trusted verifier and review
-approval/diffs; see [Using Forge](../USING_FORGE.md) for commands. Never give
-a test harness access to private data or untrusted host-wide command authority.
+Keep the same terminal, move into a disposable project copy and use your
+actual loopback URL/model ID. Use the candidate executable rather than
+the global `forge`. For a fresh project only:
 
-### Actual local-model evidence and next qualification gate
+```sh
+node "$candidate" init --url http://127.0.0.1:11434/v1
+node "$candidate" doctor --catalog-only
+node "$candidate" doctor
+node "$candidate"
+```
 
-- The same pinned 7B model produced one matched genuine parser-repair task
-  success; broader cart/article multi-file runs failed, and checked-worklist
-  percentage trial made only partial progress before watchdog. Its separate
-  native probe was not demonstrated.
-- With the exact earlier #54 runtime, Ministral 3B passed one of two small
-  text tasks and Qwen3 4B passed zero of two; both demonstrated a separate
-  genuine native capability call. On a different actual calendar pair,
-  Ministral text and native each made one correct helper edit but failed the
-  whole two-file task; native decoding/approved commit worked, not complete
-  coding. In the final new actual wayfinding pair, the worklist arm made both
-  correct owner edits, independent grade0, while default made none. Forge
-  remained incomplete (exit1, configured checks unrun). The #58 terminal
-  check addresses the observed last-turn gap in offline tests only; **no
-  actual model run on the exact #58 runtime**. No ranking, universal
-  improvement, dependable multi-file coding or release-readiness claim.
+Catalog-only does not generate; ordinary doctor does. Explicit
+`doctor --native-probe` separately tests native wire capability without
+executing a tool; remote metered endpoints can charge. Keep text mode unless
+you explicitly select another. Start with a small bounded task and inspect
+diffs and actual configured checks, not just model DONE.
 
-The next substantial milestone is a frozen, independently graded **varied
-project workflow suite**, not repeated microtests until one model happens
-to pass. Start with a practical local profile (Ministral is a candidate,
-not a new default), predeclare a feasible task/time/resource budget and
-sample existing-code JS/TS bug fixes, multi-package changes, Python
-behavior, a greenfield persistent app and fresh-process restart.
-Use matched original public baseline versus exact nominated artifact on
-the same held-out fixtures and pinned profile; distinguish completed
-configured+independent verification, code-only partials, safe failures,
-false success, protected damage, setup errors, turns/actions, elapsed and
-cancellation. Text and explicitly reviewed worklists/native capability need
-separate denominators and comparable conditions; no invisible fallback or
-retried task selection. Independently verify trusted grading, safe effects
-and hostile-code isolation before any untrusted real-project run. No paid
-service, model-provider credit, or 9B qualification assumed. Test fresh
-installed packages on target Mac/Windows clients as well as CI before any
-release decision. Large project intelligence, safe resumable worklists,
-semantic planning and broader provider support remain open. Freeze and
-review actual suite, guard, model pins and budgets before any inference;
-skip/defer unavailable capacity rather than silently relaxing the gate.
+For known multi-file ownership, the optional reviewed worklist requires
+indexed direct owner/checker files, existing explicit verify commands in
+`forge.json`, and a user-reviewed JSON draft. See the [draft example and
+offline preparation](../USING_FORGE.md#optional-reviewed-worklist-experimental).
+Use the same task text each time:
+
+```sh
+node "$candidate" worklist prepare "your exact task" --draft worklist-draft.json --out reviewed.json
+node "$candidate" worklist validate "your exact task" --manifest reviewed.json
+node "$candidate" run "your exact task" --worklist reviewed.json --max-turns 12
+```
+
+Preparation/validation do not execute or approve anything. Worklist
+adds scope constraints; normal approvals and actual configured verification
+remain required. If the last original turn edits every owner, a narrowly
+eligible terminal check may confirm the current state without model DONE.
+This still exits 1, `ok:false`, `state.done:false`; a checked receipt is
+evidence only for the configured checks, not a completed model task.
+Do not resume worklist execution or reuse stale manifests. For ordinary
+requests, [request history](../USING_FORGE.md) does not replay past actions
+or approvals. Never grant a test harness private data or untrusted
+host-wide command authority.
+
+To experiment with guided mode on a **fresh** equivalent disposable snapshot,
+prepare a fresh manifest and add `--guided-edit --context 4096 --max-tokens 256`
+to the worklist run. It only handles bounded existing UTF-8 LF owners;
+no root AGENTS/CLAUDE or nonempty scoped instruction/skill directories.
+It is not a general editing route and did not pass either actual task above.
+Use [Using Forge](../USING_FORGE.md) for its exact constraints and model
+requirements, not as a recommendation to replace normal text editing.
+
+### Readiness and next substantial qualification
+
+- The pinned Qwen2.5-Coder 7B passed one matched narrow parser-repair task
+  after the fix; broader cart/article tasks failed and its reviewed
+  worklist percentage task completed only one owner. Its separate native
+  capability diagnostic was negative.
+- At #54, Ministral 3B passed 1/2 text tasks and Qwen3 4B 0/2; each separately
+  demonstrated a native synthetic call. A held-out Ministral calendar pair
+  made one correct helper edit in both modes but both whole tasks failed.
+  A different reviewed worklist pair made both correct owner edits
+  (1/1 independent code pass vs 0/1 default) but remained incomplete with
+  Forge's configured checks unrun. #58 last-turn verification is a
+  scripted mechanism proof, not a rerun of that task.
+- The #58 varied default-text comparison above was 0/3 in each arm;
+  the #61 guided comparison was 0/2 in each arm. Keep these denominators
+  separate. No reliable general autonomous multi-file coding or release
+  claim. Earlier source-specific receipts remain below.
+
+Next, qualify the existing ordinary reviewed workflow with a predeclared
+7B category if memory, latency and context capacity permit, rather than
+repeat failed 3B prompts. Freeze one pinned model/profile, two fresh
+independently graded existing-project tasks of different kinds and one
+persistent fresh-process workflow before inference; compare public
+baseline default text against candidate default text under equal budgets
+(without worklists or unmatched ownership/check hints). Any ordinary
+reviewed-worklist or user-assisted track is separate: predeclare comparable
+inputs, allow the same person to choose owners/checks and approve or correct
+proposals with fixed intervention limits, and report its own denominator,
+setup/assistance time and completed configured + independent checks. Do not
+attribute an unpaired manifest or hints to a runtime improvement. No post-result
+retry selection, model ranking from a single sample, hidden fallback or
+paid compute. Keep no-write safe failures, exact artifacts, partials,
+protected changes, false success, request counts, timing and infrastructure
+failures explicit. Confirm hostile-code isolation before untrusted
+real-project execution; fresh actual Mac/Windows installed consumer
+acceptance, worklist resume, semantic planning and broader provider
+support remain open. Review exact suite and guards before any inference.
 
 ## Product outcome
 
@@ -518,13 +614,9 @@ mutation authority. See USING_FORGE.md for workflow and limitations.
 
 Deterministic tests include byte-identical replay of all 17 old actual T/P/J
 candidate response texts as refused guided parser inputs, not adapted or
-reinterpreted edits. No actual model rerun. The next frozen independent
-comparison should give the same new owner/check hints and manifest to ordinary
-reviewed worklist and guided arms, using the same pinned local profile and
-fixed budget. Separately score model + configured + independent completion,
-code-only partials, false success, exact anchor/read/truncation failures,
-elapsed, prompt/reply and setup costs. Existing historical default comparison
-is not a matched guided comparator. No broad model ranking or release claim.
+reinterpreted edits. The subsequent exact #61 independent guided comparison is recorded in the
+integrated handoff above: 0/2 in each mode, no coding benefit demonstrated.
+No repeat or broad model ranking; guided mode remains experimental.
 
 ## No-paid-compute development and evaluation
 

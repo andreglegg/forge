@@ -330,9 +330,10 @@ per-request admission, not minute-wide rate pacing.
 A fresh short card and current progress are supplied each turn, not a long
 history of invented anchors. No extra model turns or hidden authority,
 and a terminal checked receipt without model DONE still exits 1. This
-experimental route is useful to test with a reviewed local endpoint on a
-disposable project; it is not yet an actual-model quality result. Ordinary
-text/native/interactive workflows are unchanged.
+experimental route remains opt-in: the first matched actual local trial
+completed 0/2 tasks in each mode; guided copied a literal VIEW example
+without making an edit. See the [candidate handoff and exact receipts](docs/NEXT_VERSION_V03.md#independent-guided-qualification-no-coding-benefit-demonstrated).
+Ordinary text/native/interactive workflows are unchanged.
 
 If you prefer to write the execution manifest manually, the format below is
 schematic: replace each `SHA256` with the exact 64-digit lowercase SHA-256 of
