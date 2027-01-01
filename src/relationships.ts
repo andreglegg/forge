@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { RepositoryIndex } from "./repository.js";
 import { indexRepository, readRepositoryText, repositoryFiles } from "./repository.js";
+import { createTsPathResolver } from "./ts-paths.js";
 
 const MODULE_EXTENSIONS = [
   ".ts",
@@ -208,6 +209,20 @@ export function resolveRelativeModuleDependencies(
   return resolveDependenciesAgainst(new Set(repositoryFiles(index)), importerInput, source);
 }
 
+/** A shared per-index resolver for the graph and one-hop named task context. */
+export function createRepositoryModuleResolver(root: string, index: RepositoryIndex) {
+  const files = new Set(repositoryFiles(index));
+  const aliases = createTsPathResolver(root, index);
+  const resolve = (importer: string, source: string): string[] =>
+    [
+      ...new Set([
+        ...resolveDependenciesAgainst(files, importer, source),
+        ...aliases(importer, source),
+      ]),
+    ].sort();
+  return Object.assign(resolve, { wasLimited: aliases.wasLimited });
+}
+
 export function buildRepositoryRelationships(
   root: string,
   index: RepositoryIndex = indexRepository(root),
@@ -221,7 +236,7 @@ export function buildRepositoryRelationships(
       .map((entry) => [entry.path, entry.bytes ?? 0] as const),
   );
   const indexedFiles = repositoryFiles(index);
-  const files = new Set(indexedFiles);
+  const resolve = createRepositoryModuleResolver(root, index);
   const candidates = indexedFiles.filter(isSupportedSource);
   const selected = candidates.slice(0, maxFiles);
   const outgoingMutable = new Map<string, string[]>();
@@ -236,12 +251,17 @@ export function buildRepositoryRelationships(
     }
     let source: string;
     try {
-      source = readRepositoryText(root, sourcePath, { maxChars: maxFileBytes }).content;
+      const read = readRepositoryText(root, sourcePath, { maxChars: maxFileBytes });
+      if (read.truncated) {
+        skippedLargeFiles += 1;
+        continue;
+      }
+      source = read.content;
     } catch {
       continue;
     }
     scannedFiles += 1;
-    const dependencies = resolveDependenciesAgainst(files, sourcePath, source);
+    const dependencies = resolve(sourcePath, source);
     outgoingMutable.set(sourcePath, dependencies);
     for (const dependency of dependencies) {
       const incoming = incomingMutable.get(dependency) ?? new Set<string>();
@@ -269,7 +289,7 @@ export function buildRepositoryRelationships(
     scannedFiles,
     candidateFiles: candidates.length,
     skippedLargeFiles,
-    truncated: index.truncated || candidates.length > selected.length,
+    truncated: index.truncated || candidates.length > selected.length || resolve.wasLimited(),
   };
 }
 
@@ -354,7 +374,7 @@ export function relatedRepository(
     ...renderSection("Direct dependencies", dependencies, maxResults),
     ...renderSection("Inbound dependents", dependents, maxResults),
     ...renderSection("Related tests", tests, maxResults),
-    `Analysis: static relative TypeScript/JavaScript imports only; package imports and path aliases are not resolved.`,
+    `Analysis: static relative TypeScript/JavaScript imports and bounded explicit TypeScript tsconfig paths mappings; package exports, inherited configs and runtime resolution are not inferred. Ambiguous alias targets are omitted.`,
     `Scan: ${graph.scannedFiles}/${graph.candidateFiles} supported files${graph.skippedLargeFiles > 0 ? `; ${graph.skippedLargeFiles} oversized files skipped` : ""}.`,
     ...(graph.truncated ? ["[relationship scan truncated at the configured safety limit]"] : []),
   ].join("\n");

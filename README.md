@@ -364,7 +364,7 @@ existing file; large files must be changed with anchored edits. The index is
 capped at 50,000 entries.
 
 Relationship and symbol scans are bounded to 10,000 supported source files and 512 KiB per
-file. Module relationships resolve relative imports, export-from declarations, `require`, string-literal dynamic imports, common source extensions, TypeScript `.js` specifiers, and directory indexes. `CALLERS` resolves direct checker-visible calls and constructor calls, but not dynamic dispatch, reflection, package/path aliases, inferred runtime targets, or untyped calls.
+file. Module relationships resolve relative imports, export-from declarations, `require`, string-literal dynamic imports, common source extensions, TypeScript `.js` specifiers, and directory indexes. Explicit, bounded TypeScript `tsconfig.json` paths also feed the same dependency/impact graph and named one-hop task context when a unique indexed source file resolves. `CALLERS` resolves direct checker-visible calls and constructor calls, but not dynamic dispatch, reflection, package/path aliases, inferred runtime targets, or untyped calls.
 
 Generated dependency/build/cache directories, common credential files,
 `.docs`, and `.meta` are excluded from ordinary context. Exercise specifications
