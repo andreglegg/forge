@@ -29,17 +29,31 @@ if (
 const argv = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(path.join(project, "package.json"), "utf8"));
 const currentVersion = typeof manifest.version === "string" ? manifest.version : "0.0.0";
-const { bootstrapUpdate } = await import("../dist/update.js");
-const update = await bootstrapUpdate({
-  packageRoot: project,
-  currentVersion,
-  force: argv[0] === "update",
-  io: {
-    out: (text) => process.stdout.write(`${text}\n`),
-    err: (text) => process.stderr.write(`${text}\n`),
-  },
-});
-if (update.handled) process.exit(update.code);
+// Worklist prepare/validate are explicitly offline, including the installed
+// executable's normal optional npm-update bootstrap. Match CLI token parsing
+// so a leading --repo does not accidentally activate the updater.
+let command = null;
+for (let index = 0; index < argv.length; index += 1) {
+  if (argv[index].startsWith("--")) {
+    if (argv[index + 1] !== undefined && !argv[index + 1].startsWith("--")) index += 1;
+  } else {
+    command = argv[index];
+    break;
+  }
+}
+if (command !== "worklist") {
+  const { bootstrapUpdate } = await import("../dist/update.js");
+  const update = await bootstrapUpdate({
+    packageRoot: project,
+    currentVersion,
+    force: argv[0] === "update",
+    io: {
+      out: (text) => process.stdout.write(`${text}\n`),
+      err: (text) => process.stderr.write(`${text}\n`),
+    },
+  });
+  if (update.handled) process.exit(update.code);
+}
 
 // The updater runs before cli.js is imported. A successful global npm update
 // therefore replaces dist/ first, and this invocation loads the new CLI rather

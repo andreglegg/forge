@@ -1,4 +1,5 @@
-import { lstatSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import * as ts from "typescript-compiler";
 import { z } from "zod";
@@ -7,7 +8,7 @@ import type { ProjectConfig } from "./product.js";
 import { readProjectConfig } from "./product.js";
 import { type ActionProposal, mutates } from "./protocol.js";
 import { verificationRunFailed } from "./recovery.js";
-import { indexRepository } from "./repository.js";
+import { indexRepository, repositoryPathVisible } from "./repository.js";
 import type { RunEvent, WorklistReceipt } from "./runtime.js";
 import { aliasPathPresence } from "./ts-paths.js";
 import type { VerificationReport } from "./verify.js";
@@ -23,38 +24,50 @@ const relative = z
   .max(120)
   .regex(/^[A-Za-z0-9_./-]+$/);
 const file = z.strictObject({ path: relative, revision: sha });
+const stepSchema = z.strictObject({
+  id: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,23}$/),
+  goal: z
+    .string()
+    .min(1)
+    .max(120)
+    .regex(/^[A-Za-z0-9 .,()_/-]+$/),
+  owners: z.array(file).min(1).max(3),
+  checks: z
+    .array(
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_CHECKS - 1),
+    )
+    .min(1)
+    .max(MAX_CHECKS),
+});
 const manifestSchema = z.strictObject({
   version: z.literal(1),
   taskSha256: sha,
   configSha256: sha,
   protected: z.array(file).min(1).max(12),
+  steps: z.array(stepSchema).min(1).max(4),
+});
+const draftSchema = manifestSchema.omit({ taskSha256: true, configSha256: true }).extend({
+  protected: z.array(relative).min(1).max(12),
   steps: z
-    .array(
-      z.strictObject({
-        id: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,23}$/),
-        goal: z
-          .string()
-          .min(1)
-          .max(120)
-          .regex(/^[A-Za-z0-9 .,()_/-]+$/),
-        owners: z.array(file).min(1).max(3),
-        checks: z
-          .array(
-            z
-              .number()
-              .int()
-              .min(0)
-              .max(MAX_CHECKS - 1),
-          )
-          .min(1)
-          .max(MAX_CHECKS),
-      }),
-    )
+    .array(stepSchema.extend({ owners: z.array(relative).min(1).max(3) }))
     .min(1)
     .max(4),
 });
 type Manifest = z.infer<typeof manifestSchema>;
 
+/** The single effective budget parser for preview and execution. */
+export function worklistTurnBudget(raw: string | boolean | undefined): number {
+  const value = raw ?? "12";
+  if (typeof value !== "string" || !/^(?:[1-9]|1[0-9]|2[0-4])$/.test(value))
+    throw new Error(
+      "Worklist effective --max-turns must be an integer from 1 to 24 (CLI overrides profile).",
+    );
+  return Number(value);
+}
 function fail(message: string): never {
   throw new Error(`Worklist: ${message}`);
 }
@@ -112,7 +125,7 @@ export class CheckedWorklist {
   private constructor(
     private readonly workspace: Workspace,
     private readonly manifest: Manifest,
-    manifestPath: string,
+    manifestPath: string | null,
     manifestRevision: string,
     project: ProjectConfig,
     indexed: Set<string>,
@@ -129,7 +142,7 @@ export class CheckedWorklist {
       fail("explicit unique configured verify commands required (1-12)");
     if (!unique(manifest.steps.map((s) => s.id))) fail("duplicate step id");
     const all = [
-      manifestPath,
+      ...(manifestPath === null ? [] : [manifestPath]),
       "forge.json",
       ...manifest.protected.map((f) => f.path),
       ...manifest.steps.flatMap((s) => s.owners.map((f) => f.path)),
@@ -146,7 +159,7 @@ export class CheckedWorklist {
         this.latest.set(owner.path, owner.revision);
       }
     }
-    this.protectedFiles.set(manifestPath, manifestRevision);
+    if (manifestPath !== null) this.protectedFiles.set(manifestPath, manifestRevision);
     this.protectedFiles.set("forge.json", manifest.configSha256);
     for (const entry of manifest.protected) this.protectedFiles.set(entry.path, entry.revision);
     if (!this.current())
@@ -208,6 +221,183 @@ export class CheckedWorklist {
       indexed,
       maxTurns,
     );
+  }
+  /** Preview commands must not parse hidden, linked or oversized config. */
+  static readPreviewProject(workspace: Workspace): ProjectConfig {
+    const index = indexRepository(workspace.root);
+    if (index.truncated) fail("repository index is incomplete");
+    const indexed = new Set(index.entries.filter((e) => e.type === "file").map((e) => e.path));
+    const canonical = canonicalFilesystemPath(workspace.root);
+    const initial = exactBytes(workspace, canonical, indexed, "forge.json", MAX_FILE_BYTES);
+    if (initial === null) fail("explicit bounded direct forge.json is required");
+    const result = readProjectConfig(workspace.root);
+    const after = exactBytes(workspace, canonical, indexed, "forge.json", MAX_FILE_BYTES);
+    if (
+      result.errors.length ||
+      after === null ||
+      revisionOfBytes(initial) !== revisionOfBytes(after)
+    )
+      fail("invalid or changed forge.json configuration");
+    return result.config;
+  }
+  /** Pure snapshot/optional exclusive creation. The preview instance never
+   * escapes as a Run authority; only load() of a persisted reviewed manifest
+   * can be used by the separate execution command. */
+  static prepare(
+    workspace: Workspace,
+    draftPath: string,
+    task: string,
+    project: ProjectConfig,
+    maxTurns: number,
+    outputPath?: string,
+  ): { text: string; review?: ReturnType<CheckedWorklist["review"]> } {
+    if (!Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > 24)
+      fail("effective turn budget must be an integer from 1 to 24");
+    if (!task || !lexical(draftPath) || !draftPath.endsWith(".json"))
+      fail("a task and exact repository-relative JSON draft are required");
+    const index = indexRepository(workspace.root);
+    if (index.truncated) fail("repository index is incomplete");
+    const indexed = new Set(
+      index.entries.filter((entry) => entry.type === "file").map((entry) => entry.path),
+    );
+    const canonical = canonicalFilesystemPath(workspace.root);
+    const draftBytes = exactBytes(workspace, canonical, indexed, draftPath, MAX_MANIFEST_BYTES);
+    if (draftBytes === null)
+      fail("draft is missing, oversized or not an indexed direct regular file");
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(draftBytes.toString("utf8"));
+      assertUniqueJsonKeys(draftBytes.toString("utf8"));
+    } catch {
+      fail("invalid or ambiguous JSON draft");
+    }
+    const draft = draftSchema.safeParse(parsed);
+    if (!draft.success)
+      fail("invalid draft schema (paths and check indexes only; no hashes or commands)");
+    const all = [
+      draftPath,
+      "forge.json",
+      ...draft.data.protected,
+      ...draft.data.steps.flatMap((s) => s.owners),
+    ];
+    if (!unique(all.map((p) => p.toLowerCase())))
+      fail("overlapping draft, owner or protected path");
+    const snapshot = (relative: string): string => {
+      const bytes = exactBytes(workspace, canonical, indexed, relative, MAX_FILE_BYTES);
+      if (bytes === null) fail("draft references a missing, oversized or non-direct indexed file");
+      return revisionOfBytes(bytes);
+    };
+    const manifest = manifestSchema.parse({
+      version: 1,
+      taskSha256: revisionOfContent(task),
+      configSha256: snapshot("forge.json"),
+      protected: draft.data.protected.map((path) => ({ path, revision: snapshot(path) })),
+      steps: draft.data.steps.map((step) => ({
+        ...step,
+        owners: step.owners.map((path) => ({ path, revision: snapshot(path) })),
+      })),
+    });
+    const text = JSON.stringify(manifest, null, 2);
+    const bytes = Buffer.from(`${text}\n`, "utf8");
+    if (bytes.length > MAX_MANIFEST_BYTES) fail("prepared manifest exceeds size limit");
+    const preview = new CheckedWorklist(
+      workspace,
+      manifest,
+      null,
+      revisionOfBytes(bytes),
+      project,
+      indexed,
+      maxTurns,
+    );
+    const stillCurrent = () =>
+      preview.current() && snapshot(draftPath) === revisionOfBytes(draftBytes);
+    if (!stillCurrent()) fail("draft or reviewed file changed during preparation");
+    if (outputPath === undefined) return { text };
+    // First create-only slice: root-level JSON filenames, avoiding any new
+    // nested-parent traversal. Existing output, even a case variant or broken
+    // symlink, is never replaced. Git ignore is checked before creation.
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}\.json$/.test(outputPath) ||
+      /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(outputPath) ||
+      !lexical(outputPath) ||
+      !repositoryPathVisible(outputPath) ||
+      all.some((p) => p.toLowerCase() === outputPath.toLowerCase())
+    )
+      fail("output must be a new visible root-level JSON filename distinct from all inputs");
+    if (readdirSync(canonical).some((name) => name.toLowerCase() === outputPath.toLowerCase()))
+      fail("output already exists; no overwrite");
+    const output = path.join(canonical, outputPath);
+    // Create-only output requires verified Git visibility; stdout preview and
+    // validation still work in non-Git projects or when Git is unavailable.
+    if (index.source !== "git")
+      fail("create-only output requires a Git index; use stdout preview instead");
+    {
+      const tracked = spawnSync("git", ["ls-files", "-z", "--", `:(icase,literal)${outputPath}`], {
+        cwd: canonical,
+        shell: false,
+        encoding: "buffer",
+        stdio: ["ignore", "pipe", "ignore"],
+        maxBuffer: 8192,
+        timeout: 5000,
+      });
+      if (tracked.status !== 0 || tracked.stdout === null || tracked.stdout.length !== 0)
+        fail("output collides with a tracked path or Git visibility is uncertain");
+      const ignored = spawnSync("git", ["check-ignore", "--no-index", "--", outputPath], {
+        cwd: canonical,
+        shell: false,
+        stdio: "ignore",
+        timeout: 5000,
+      });
+      if (ignored.status !== 1)
+        fail("output is ignored or Git visibility could not be established");
+    }
+    if (canonicalFilesystemPath(workspace.root) !== canonical || !stillCurrent())
+      fail("reviewed files or repository changed before output creation");
+    // wx is the last non-overwrite guard. No retries, cleanup, or activation.
+    try {
+      writeFileSync(output, bytes, { flag: "wx", mode: 0o600 });
+    } catch {
+      fail(
+        "exclusive output creation failed; no overwrite attempted; inspect the destination before retrying",
+      );
+    }
+    try {
+      const saved = CheckedWorklist.load(workspace, outputPath, task, project, maxTurns);
+      if (
+        saved.receipt.manifestSha256 !== revisionOfBytes(bytes) ||
+        !stillCurrent() ||
+        readdirSync(canonical).filter((name) => name.toLowerCase() === outputPath.toLowerCase())
+          .length !== 1
+      )
+        fail("created output is stale or ambiguous");
+      return { text, review: saved.review() };
+    } catch {
+      fail("output was created but could not be validated; inspect it without executing");
+    }
+  }
+  /** Offline snapshot review. Never expose raw command arguments or file text. */
+  review() {
+    if (!this.current()) fail("reviewed files changed before validation output");
+    return {
+      validNow: true,
+      verification: "not-run",
+      activationAuthorized: false,
+      version: this.receipt.version,
+      taskSha256: this.receipt.taskSha256,
+      manifestSha256: this.receipt.manifestSha256,
+      maxTurns: this.receipt.maxTurns,
+      protected: this.manifest.protected.map((f) => f.path),
+      steps: this.manifest.steps.map((s) => ({
+        id: s.id,
+        goal: s.goal,
+        paths: s.owners.map((o) => o.path),
+        checks: s.checks,
+      })),
+      configuredChecks: this.commands.map((command, index) => ({
+        index,
+        sha256: revisionOfContent(JSON.stringify(command)),
+      })),
+    };
   }
   private hash(relative: string): string | null {
     const bytes = exactBytes(
