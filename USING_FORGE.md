@@ -300,6 +300,14 @@ deciding *what* to build. Do not assume it transfers.
    completion gate re-runs a passing suite to confirm it (`bench/PROJECT_TRIAL.md`),
    but your suite is yours.
 
+A successful `forge plan` or `forge run --read-only` is an analysis result, not
+a verified code change. Its final JSON identifies the selected `mode` and
+`verification: {"status":"not-run","reason":"analysis-only mode"}`. Forge does
+not demand a mutation or invoke the workspace verifier for a successful analysis;
+the normal workspace completion gate still refuses a false DONE that committed
+nothing on a project with tests. Explicit optional integrations retain their
+documented behavior and require their own opt-in flags.
+
 ## 7. A first test run
 
 ```sh
