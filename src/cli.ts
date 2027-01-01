@@ -118,7 +118,7 @@ import {
   probeProvider,
   streamCompletion,
 } from "./provider.js";
-import { relatedRepository, resolveRelativeModuleDependencies } from "./relationships.js";
+import { createRepositoryModuleResolver, relatedRepository } from "./relationships.js";
 import {
   approvalChoice,
   banner,
@@ -555,7 +555,7 @@ export async function taskContext(
     .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id));
   const inlineBudget = Math.floor(budgetChars * 0.7);
   let inlined = 0;
-  const inlinedPaths = new Set<string>();
+  const inlinedPaths = new Map<string, string>();
 
   // "the tests fail — find and fix the bug" names no file, so a lexical scorer
   // gives every candidate zero and nothing is inlined — the model is handed a
@@ -587,7 +587,7 @@ export async function taskContext(
       return item;
     }
     inlined += contents.length;
-    inlinedPaths.add(relative);
+    inlinedPaths.set(relative, contents);
     return {
       ...item,
       kind: "file" as const,
@@ -598,11 +598,14 @@ export async function taskContext(
 
   // Pull in what the inlined files import, before the listing, so a dependency
   // competes for budget on its own merit rather than as an afterthought.
-  const alreadyInlined = new Set(inlinedPaths);
+  const alreadyInlined = new Set(inlinedPaths.keys());
+  const resolve = createRepositoryModuleResolver(workspace.root, index);
   const followed: ContextItem[] = [];
   for (const item of items) {
-    if (item.kind !== "file" || item.path === undefined || !inlinedPaths.has(item.path)) continue;
-    for (const candidate of resolveRelativeModuleDependencies(index, item.path, item.text)) {
+    if (item.kind !== "file" || item.path === undefined) continue;
+    const source = inlinedPaths.get(item.path);
+    if (source === undefined) continue;
+    for (const candidate of resolve(item.path, source)) {
       if (alreadyInlined.has(candidate)) continue;
       let contents: string;
       try {

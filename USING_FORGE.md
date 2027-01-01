@@ -247,7 +247,7 @@ replacement; large files require anchored edits. Relationship and symbol scans c
 most 10,000 supported TypeScript/JavaScript files and 512 KiB per file. They
 resolve relative imports, export-from declarations, `require`, string-literal
 dynamic imports, common source extensions, TypeScript `.js` specifiers, and
-directory indexes. Symbol lookup uses a pinned TypeScript compiler syntax parser and is exact but not semantic: aliases, inferred types, overload identity, locals, package imports, path aliases, package exports, and language-server references remain planned.
+directory indexes. For TypeScript imports, the same relationship and impact graph and one-hop named task context can follow explicit exact or single-wildcard `paths` mappings in the nearest indexed, non-inherited `tsconfig.json`. It respects bounded simple file/include/exclude scope rules, optional repository-relative `baseUrl`, exact/longest wildcard precedence, and ordered target lists only when earlier candidates are demonstrably absent. Ambiguous, symlinked, ignored, outside-root, directory/package, malformed, or unsupported mappings are omitted rather than guessed. Config inheritance, project references, `moduleSuffixes`, package exports and runtime resolution remain unsupported; this is static evidence rather than a TypeScript project service. Alias scans have additional 64 KiB config, 128 mapping, 8 targets per mapping, 64 specifiers per file and 50,000 exact-probe limits. Symbol lookup uses a pinned TypeScript compiler syntax parser and is exact but not semantic: aliases, inferred types, overload identity, locals, package imports, path aliases, package exports, and language-server references remain planned.
 
 ## 4. What it is good at
 
