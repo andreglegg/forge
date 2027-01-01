@@ -2,6 +2,143 @@
 
 Status: development plan, not a published version. Baseline: `ad983a3d6281f7cca21c123fb5e98926ad7ee206` (0.2.2 public alpha). Keep the current CLI, local-first/provider-neutral architecture, permission model, journals and explicit promotion. No default paid service or cloud fallback.
 
+## Latest integrated candidate handoff (#58)
+
+**One nominated runtime candidate**, not 19 alternative product builds: the
+stacked draft review history #40–58 ends at [PR #58](https://github.com/andreglegg/forge/pull/58),
+exact remote `a9b3a1635d6fd8502a426e6499b2711c9f563c37`, tree
+`e33e3b1dc5a7d8a80f33059bb902527013f5a1d1` (reviewed local `8090f7c47b1f496cba55fb3b0bdde3801dece110`).
+The installed package is still named/versioned 0.2.2; no main merge, tag,
+v0.3 release, npm publish or global install. All six [automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53095781501)
+passed on Linux/macOS/Windows Node22/24: clean npm ci, check, build, pack dry-run.
+Local exact check and prepack each passed 786 tests with five historical skips.
+
+The integrated changes deliver a stronger independent persistence grader,
+local endpoint setup and honest health checks, mode-specific completion,
+narrow anchored text recovery, durable request history, explicit TypeScript
+path context, strict edit integrity, reviewed worklists with deterministic
+offline preparation, native capability diagnostics, and a bounded final-turn
+configured-check receipt. Default text mode remains; no automatic native mode
+selection, cloud fallback, model downloads, approval override, extra model
+turns or fabricated success. Worklist resume and automatic plan generation
+remain unsupported. Historical checkpoints and their narrower source identities
+below are retained for audit, not alternative recommendations.
+
+### Independent installed-package acceptance
+
+Fresh Git archive of the reviewed exact tree, unrelated disposable Linux
+consumer, existing cached lock-integrity dependencies, local package build
+and install. Independent prepack passed 786 + five skips. Initial npm pack
+failed writing npm's default cache log (retained infrastructure evidence);
+explicit writable local cache with successful standalone build and
+`npm pack --ignore-scripts` succeeded. Offline consumer install passed with
+the locked cached dependency bodies. No remote provider or paid compute.
+This establishes an installed Linux consumer with an existing cache,
+not an unaided installation on every OS or correctness of every project.
+
+**22 scripted CLI scenarios passed their expected outcomes**: 14 independent
+installed regressions and eight installed replays of the reviewed terminal
+smoke. They cover explicit local init/catalog, ordinary verified edit,
+read-only analysis, offline prepare/validate (zero requests/checks/session),
+stale input/restart refusal, explicit two-owner worklist and malformed native
+refusal. The fresh independent tank/booking test used two original model-script
+turns plus catalog/health requests, both real approved owner commits and actual
+configured checks in both confirmation rounds. External grade0, both current
+steps checked, no model DONE: CLI exit1, `modelCompleted:false`,
+`terminalCheck.confirmed:true`. Partial/failure/reopened/default controls did
+not manufacture proof; normal explicit DONE retains its ordinary gate. All
+protected inputs unchanged. This is scripted mechanism proof, not new
+model inference or evidence that the earlier actual Ministral run performed
+those checks.
+
+SHA-256: installed local tarball `645ef7f03741b7dbe5d379e344f3ce056376938116b7126c82da7e098d44fb33`;
+consumer lock `5acdca10595a91b55ead05e716cdabb8b251b7ba23c12618773ba2bec4ff7a01`;
+independent summary `725dcb739be516355f697072b18ad468fc225874f6dec0f6689107f17063b250`;
+individual receipts `57db3daa9a3b81da8ed6973a2eb7c9ce96885300e7b9df8b771f5c157648443f`;
+loopback server `19cb0588c734b9629815062e88cf23db9d920f8fc7892d6e9868878127c2240a`;
+installed terminal smoke `529f60f44e1ac8e8fa5114d433ea8f5dfa97c3a725f2bf49861d548c5db7357e`.
+These identify the retained local evidence, not downloadable npm assets.
+
+### Try it without replacing the installed stable version
+
+On a development machine with Node22/24 and an available local endpoint,
+clone the nominated draft branch in a new directory and verify the exact
+commit before building. This example uses POSIX shell and expects the
+dependency cache to be populated for offline installation. If it isn't,
+stop or obtain the ordinary dependencies separately from their verified lock;
+this workflow does not require purchasing model inference. Keep the global
+Forge installation unchanged.
+
+```sh
+set -eu
+work=$(mktemp -d)
+git clone --single-branch --branch codex/forge-v03-worklist-terminal-check \
+  https://github.com/andreglegg/forge.git "$work/source"
+cd "$work/source"
+test "$(git rev-parse HEAD)" = a9b3a1635d6fd8502a426e6499b2711c9f563c37
+npm ci --offline --no-audit --no-fund
+npm run check
+npm run build
+npm pack --ignore-scripts --cache "$work/pack-cache" --pack-destination "$work"
+mkdir "$work/consumer"
+npm install --prefix "$work/consumer" --offline --ignore-scripts --no-audit --no-fund \
+  "$work/aglegg-forge-harness-0.2.2.tgz"
+candidate="$work/consumer/node_modules/@aglegg/forge-harness/bin/forge"
+FORGE_AUTO_UPDATE=0 node "$candidate" --version
+```
+
+A new build may have a different tarball hash; do not call it the independently
+tested tarball. The above checks exact source and builds a new local artifact.
+The simple offline install can refuse missing registry metadata; the retained
+acceptance used exact cached lock-integrity runtime dependencies. Use the
+candidate's executable rather than the global command; test against a
+disposable copy of a project, no production data. Use the endpoint's real
+loopback URL and advertised model ID with `doctor --catalog-only` first;
+ordinary doctor makes a minimal generation request, and the optional
+`doctor --native-probe` makes a synthetic native request but executes no tool.
+Then try a small bounded edit with existing trusted verifier and review
+approval/diffs; see [Using Forge](../USING_FORGE.md) for commands. Never give
+a test harness access to private data or untrusted host-wide command authority.
+
+### Actual local-model evidence and next qualification gate
+
+- The same pinned 7B model produced one matched genuine parser-repair task
+  success; broader cart/article multi-file runs failed, and checked-worklist
+  percentage trial made only partial progress before watchdog. Its separate
+  native probe was not demonstrated.
+- With the exact earlier #54 runtime, Ministral 3B passed one of two small
+  text tasks and Qwen3 4B passed zero of two; both demonstrated a separate
+  genuine native capability call. On a different actual calendar pair,
+  Ministral text and native each made one correct helper edit but failed the
+  whole two-file task; native decoding/approved commit worked, not complete
+  coding. In the final new actual wayfinding pair, the worklist arm made both
+  correct owner edits, independent grade0, while default made none. Forge
+  remained incomplete (exit1, configured checks unrun). The #58 terminal
+  check addresses the observed last-turn gap in offline tests only; **no
+  actual model run on the exact #58 runtime**. No ranking, universal
+  improvement, dependable multi-file coding or release-readiness claim.
+
+The next substantial milestone is a frozen, independently graded **varied
+project workflow suite**, not repeated microtests until one model happens
+to pass. Start with a practical local profile (Ministral is a candidate,
+not a new default), predeclare a feasible task/time/resource budget and
+sample existing-code JS/TS bug fixes, multi-package changes, Python
+behavior, a greenfield persistent app and fresh-process restart.
+Use matched original public baseline versus exact nominated artifact on
+the same held-out fixtures and pinned profile; distinguish completed
+configured+independent verification, code-only partials, safe failures,
+false success, protected damage, setup errors, turns/actions, elapsed and
+cancellation. Text and explicitly reviewed worklists/native capability need
+separate denominators and comparable conditions; no invisible fallback or
+retried task selection. Independently verify trusted grading, safe effects
+and hostile-code isolation before any untrusted real-project run. No paid
+service, model-provider credit, or 9B qualification assumed. Test fresh
+installed packages on target Mac/Windows clients as well as CI before any
+release decision. Large project intelligence, safe resumable worklists,
+semantic planning and broader provider support remain open. Freeze and
+review actual suite, guard, model pins and budgets before any inference;
+skip/defer unavailable capacity rather than silently relaxing the gate.
+
 ## Product outcome
 
 A developer with a small local model can install Forge, choose a working local endpoint, give a bounded real-project task, see the plan and justified edits, recover from failures or restart, and receive either independently verified changes or an honest explanation of why the work is incomplete. Prior work already ships indexing, static relationships, symbol/caller lookup for TypeScript/JS, focused tests, bounded verification retries, isolated worktrees, Docker/Podman, MCP and stdio client support. Do not reinvent those mechanisms.
@@ -32,9 +169,9 @@ A developer with a small local model can install Forge, choose a working local e
 | 4. Project intelligence (explicit TS paths slice implemented) | Add TypeScript path aliases, package/export/workspace resolution in bounded incremental steps; evaluate real deep cross-file tasks. Python and Go discovery adapters follow only when proven. |
 | 5. Release candidate (partial validation; not release-ready) | Compare current baseline and candidate on identical real-model task set. Confirm actual external test and no new regressions, no false-success in controlled cases, and user-visible smoke via installed package dry-run. Review security, docs and compatibility. Keep release/publish separate. |
 
-## Integrated readiness checkpoint (#51, not a release)
+## Earlier integrated readiness checkpoint (#51, historical, not a release)
 
-The current frozen integration head is [draft #51](https://github.com/andreglegg/forge/pull/51), `e8df6126c86cfb9e3f7c8c8ce65a03424493a22d`, tree `f2b932974c88f5990bf974da77132cf6b74c1ba0`, corresponding to reviewed local commit `ea6f689f8c664eb061b53855bd98397114e403a3`. The earlier #45 checkpoint below is historical, not the latest validation identity. The package remains 0.2.2; no merge, release or npm publish. Exact full check and prepack passed 762 tests (five skips), build and package dry-run. All six Linux/macOS/Windows Node 22/24 jobs passed on the exact #51 [push](https://github.com/andreglegg/forge/actions/runs/53085329722) and [pull request](https://github.com/andreglegg/forge/actions/runs/53085372427) runs. Earlier Windows-specific failures and fixes remain in the historical receipt.
+The frozen integration head at that checkpoint was [draft #51](https://github.com/andreglegg/forge/pull/51), `e8df6126c86cfb9e3f7c8c8ce65a03424493a22d`, tree `f2b932974c88f5990bf974da77132cf6b74c1ba0`, corresponding to reviewed local commit `ea6f689f8c664eb061b53855bd98397114e403a3`. The earlier #45 checkpoint below is historical, not the latest validation identity. The package remains 0.2.2; no merge, release or npm publish. Exact full check and prepack passed 762 tests (five skips), build and package dry-run. All six Linux/macOS/Windows Node 22/24 jobs passed on the exact #51 [push](https://github.com/andreglegg/forge/actions/runs/53085329722) and [pull request](https://github.com/andreglegg/forge/actions/runs/53085372427) runs. Earlier Windows-specific failures and fixes remain in the historical receipt.
 
 | Stacked draft | Exact head | Latest standard push CI | Review scope |
 | --- | --- | --- | --- |
@@ -62,7 +199,7 @@ Independent SHA-256 receipts: summary `1baccc243e582d8f97396c8716b726de19efcd227
 ## Earlier integrated v0.3 candidate checkpoint (#45, historical, not a release)
 
 The current npm package version remains 0.2.2. The nominated exact integration
-source is `c35c104b0652c18dfdd49e4a132fe6d9cf6cca50`, Git tree
+source at that earlier checkpoint was `c35c104b0652c18dfdd49e4a132fe6d9cf6cca50`, Git tree
 `9499d0fd9b720c39dfd3c7f3513038762ff7e8ba`, based on public baseline
 `ad983a3d6281f7cca21c123fb5e98926ad7ee206`. All changes are separate stacked
 review drafts; none has been merged to main or published to npm. The final
