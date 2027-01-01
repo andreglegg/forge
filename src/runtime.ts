@@ -409,7 +409,7 @@ function mutationResult(preview: Preview): string {
     case "copy":
       return `copied ${preview.source ?? preview.path} to ${preview.destination ?? "the destination"}.`;
     case "edit":
-      return `applied ${preview.path}. It now contains:\n\n${clip(preview.after)}`;
+      return `applied ${preview.path}.${preview.repairNotice === undefined ? "" : ` ${preview.repairNotice}.`} It now contains:\n\n${clip(preview.after)}`;
   }
 }
 
@@ -810,7 +810,9 @@ export class Run {
         }
       }
 
-      const decision = await this.decide(id, proposal, summary, preview);
+      const effectiveSummary =
+        preview?.repairNotice === undefined ? summary : `${summary} (${preview.repairNotice})`;
+      const decision = await this.decide(id, proposal, effectiveSummary, preview);
       this.emit({ type: "approval.resolved", id, decision });
       if (decision === "deny") {
         failedThisTurn = true;
@@ -822,7 +824,7 @@ export class Run {
         continue;
       }
 
-      this.emit({ type: "action.started", id, summary });
+      this.emit({ type: "action.started", id, summary: effectiveSummary });
       if (preview !== null) {
         // Retain destructive inputs before commit. Content-addressed orphan
         // blobs are harmless; deleting data and only then discovering that the

@@ -56,6 +56,11 @@ export const EditOperation = z.strictObject({
    * plausible patch lands in the wrong function.
    */
   expectedMatches: z.number().int().min(1).default(1),
+  /** Text-codec-only evidence: all outer block markers use this space prefix. */
+  textMarkerIndent: z
+    .string()
+    .regex(/^ {1,8}$/)
+    .optional(),
 });
 export type EditOperation = z.infer<typeof EditOperation>;
 
@@ -81,7 +86,9 @@ export const EditProposal = z.strictObject({
 export type EditProposal = z.infer<typeof EditProposal>;
 
 /** The provider-facing arguments for the native `edit` tool. */
-const NativeEditArguments = EditProposal.omit({ kind: true });
+export const NativeEditArguments = EditProposal.omit({ kind: true }).extend({
+  operations: z.array(EditOperation.omit({ textMarkerIndent: true })).min(1),
+});
 
 export const CallProposal = z.strictObject({
   kind: z.literal("call"),

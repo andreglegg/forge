@@ -159,6 +159,8 @@ interface PreviewGuard {
 
 export interface Preview {
   readonly kind: "edit" | "delete" | "mkdir" | "move" | "copy";
+  /** Narrow text-protocol repair applied during exact preview. */
+  readonly repairNotice?: string;
   readonly path: string;
   readonly source?: string;
   readonly destination?: string;
@@ -534,6 +536,7 @@ export class Workspace {
     const beforeBytes = exists ? readFileSync(target) : null;
     const before = beforeBytes?.toString("utf8") ?? "";
     let after = before;
+    let repairNotice: string | undefined;
     for (const operation of proposal.operations) {
       // A wholesale replacement of a file the model has read. Same shape as a
       // creation -- only the new text, no quoted original -- which is why it
@@ -542,7 +545,30 @@ export class Workspace {
         after = operation.replace;
         continue;
       }
-      const found = countOf(after, operation.search);
+      let search = operation.search;
+      let replace = operation.replace;
+      let found = countOf(after, search);
+      // Raw exact text always wins, including genuinely indented code. Only
+      // a failed literal match can consider a wrapper evidenced by all three
+      // outer text markers, and never for a compound, creation or native edit.
+      if (
+        found === 0 &&
+        proposal.operations.length === 1 &&
+        operation.expectedMatches === 1 &&
+        operation.textMarkerIndent !== undefined
+      ) {
+        const normalized = normalizeMarkerWrappedEdit(
+          after,
+          search,
+          replace,
+          operation.textMarkerIndent,
+        );
+        if (normalized !== null) {
+          ({ search, replace } = normalized);
+          found = 1;
+          repairNotice = `normalized ${operation.textMarkerIndent.length} spaces of text marker indentation; exact unique full-line match`;
+        }
+      }
       if (found === 0) {
         throw new WorkspaceError(
           `the search text was not found in ${relative}. Read the file again and quote it exactly.${nearestAnchor(after, operation.search)}`,
@@ -553,7 +579,7 @@ export class Workspace {
           `the search text appears ${found} times in ${relative}, expected ${operation.expectedMatches}. Include more surrounding lines so the anchor is unique.`,
         );
       }
-      after = after.replace(operation.search, () => operation.replace);
+      after = after.replace(search, () => replace);
     }
     if (after === before) {
       // A no-op edit is not progress, and counting it as progress is worse
@@ -585,6 +611,7 @@ export class Workspace {
     };
     return {
       kind: "edit",
+      ...(repairNotice === undefined ? {} : { repairNotice }),
       path: relative,
       create: proposal.create,
       // Hash the bytes already read rather than opening the file again. A
@@ -962,6 +989,47 @@ export class Workspace {
     }
     return readFileSync(target, "utf8");
   }
+}
+
+/** No approximate searching: remove the single evidenced framing prefix, then
+ * prove the resulting SEARCH appears literally once over whole LF lines. */
+function normalizeMarkerWrappedEdit(
+  file: string,
+  rawSearch: string,
+  rawReplace: string,
+  prefix: string,
+): { search: string; replace: string } | null {
+  if (
+    !/^ {1,8}$/.test(prefix) ||
+    file.includes("\r") ||
+    rawSearch.includes("\r") ||
+    rawReplace.includes("\r")
+  )
+    return null;
+  const strip = (text: string): string | null => {
+    const lines = text.split("\n");
+    if (lines.some((line) => line.length > 0 && !line.startsWith(prefix))) return null;
+    return lines.map((line) => (line.length === 0 ? line : line.slice(prefix.length))).join("\n");
+  };
+  const search = strip(rawSearch),
+    replace = strip(rawReplace);
+  if (
+    search === null ||
+    replace === null ||
+    search.split("\n").filter((line) => line.trim().length > 0).length < 2 ||
+    !search.split("\n")[0]?.trim() ||
+    !search.split("\n").at(-1)?.trim()
+  )
+    return null;
+  const index = file.indexOf(search);
+  if (
+    index < 0 ||
+    file.indexOf(search, index + 1) >= 0 ||
+    (index > 0 && file[index - 1] !== "\n") ||
+    (index + search.length < file.length && file[index + search.length] !== "\n")
+  )
+    return null;
+  return { search, replace };
 }
 
 function countOf(haystack: string, needle: string): number {

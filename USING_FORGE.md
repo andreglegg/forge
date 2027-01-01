@@ -300,6 +300,16 @@ deciding *what* to build. Do not assume it transfers.
    completion gate re-runs a passing suite to confirm it (`bench/PROJECT_TRIAL.md`),
    but your suite is yours.
 
+An anchored text edit normally requires the literal SEARCH to appear exactly
+once. In one narrowly evidenced repair, a literal miss with all outer edit
+markers carrying the same small ASCII-space prefix may remove that single
+wrapper prefix from both bodies. The resulting multi-line SEARCH must match
+exactly once at complete LF line boundaries; relative indentation is preserved,
+and the actual diff and repair are visible to approval/audit. Raw literal
+matches take precedence. Mixed, unindented, CRLF, partial, ambiguous, nested
+marker, native and creation/rewrite cases do not use this fallback. This is
+not fuzzy matching or an exception to the normal verification gate.
+
 A successful `forge plan` or `forge run --read-only` is an analysis result, not
 a verified code change. Its final JSON identifies the selected `mode` and
 `verification: {"status":"not-run","reason":"analysis-only mode"}`. Forge does
