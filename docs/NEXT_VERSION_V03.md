@@ -91,6 +91,21 @@ The narrow follow-up adds internal single-operation zero-match evidence (validat
 
 Offline experiment frozen before implementation (proposal SHA-256 `61094724f8a1b0505017f4d9c494d3210e90b7c119f9160c3a48cb0e4757f67c`): replay the exact candidate cart trace `5c92ac2ea99ef393f07e856c6124238fd587be343251bd330ac831614def91d4` as a negative control, retaining all four replies. A distinct scripted invoice fixture asks for two values to change while the existing import and other exports are preserved; one worklist after two anchor misses permits the script to inspect source ownership, edit two different files and pass an unchanged independent Node verifier. The old behavior cannot complete that controlled script. It is mechanism evidence, not an actual-model improvement. No live model rerun is authorized by this receipt; freeze and independently review a new held-out task, grader, pins and comparison budget first.
 
+### Independent held-out local CPU result
+
+The exact recovery branch `c5cd30f2fc1dc4e30447ec12a8366cc8cd05e73e` (tree `15b750184abb2992c7d31bb43412cce75f6610db`, [PR #47](https://github.com/andreglegg/forge/pull/47)) passed 698 local tests with five skips and all six [hosted push CI jobs](https://github.com/andreglegg/forge/actions/runs/53079067040). Its mechanism remains a scripted success only. An independently frozen unseen article URL task required two source modules to preserve their dependency while normalizing title whitespace/case and changing the article URL prefix. The independent behavioral grader failed on the unchanged fixture and passed all twelve explicitly prepared safe alternative implementations (eight assertions each). The model was not prompted to trigger recovery.
+
+Both arms used the same pinned Qwen2.5-Coder-7B-Instruct Q4_K_M weights and llama.cpp CPU runtime from the earlier trials, seed 42, temperature 0, context 4096, output cap 256, four turns, single CPU/batch thread, GPU layers 0, parallelism one, 240-second wall bound and 1.5 GiB available-memory floor. Exactly one run per arm, no paid inference. Results:
+
+| Exact source | Turns/actions | Writes | Independent grade | Elapsed |
+| --- | --- | --- | --- | --- |
+| Baseline `27ade6e399e5f7f0caa3404dff85642edb3f3019` | 4/4 | 0 | FAIL (exit 1) | 157.330 s |
+| Recovery `c5cd30f2fc1dc4e30447ec12a8366cc8cd05e73e` | 4/4 | 0 | FAIL (exit 1) | 154.639 s |
+
+Both arms made three wrong caller-only edit proposals that the frozen safety allowlist denied and then read a file and attempted no-change DONE. No anchor miss occurred, so the new worklist correctly did not trigger. Both original targets and all protected files remained unchanged; both model servers exited normally, no resource watchdog. Identical trace and journal hashes show no observable behavioral difference on this case. This is evidence of safe refusal, not model-quality improvement or multi-file qualification. There is no causal support here for widening the anchor recovery eligibility to denied edits. No retry or fixture adaptation followed.
+
+Frozen experiment SHA-256 receipts: spec `52a3b2f150d968cff7827d7d752c019ceb544280c1911822b8b87cb9942d2e55`; driver `6c4c6a0abb3da83e0c268e657f3f1877d66bdcf06fd9ea81c2e33bfa88dfaffc`; approval allowlist `3a11567ad3ec08e92fdd7d3258423e6a5f06a516be1ca4142ffccf6b547477fa`; independent verifier `378f2f50145f3f0095bb04371dcabec5fb5c8b2a551ef8af85594ffaf4475c99`; common trace `ef8f263a740d2c1f771dc02949b1e4588cb6233fdc8e1ec9f93f75697f692b0d`; common journal `86a1837cbe1ea352d7130358d423b71315afd255128bfd5feda48794b7b14436`.
+
 ## No-paid-compute development and evaluation
 
 1. Dot Cloud checkout only: `npm ci`, `npm run check`, `npm run build`, `npm pack --dry-run`, `node bin/forge replay bench/traces/`. No model keys required. All deterministic tests run before promotion, including negative controls.
