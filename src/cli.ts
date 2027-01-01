@@ -2697,6 +2697,18 @@ async function headless(
   const usages: TurnUsage[] = [];
   const maxTurns = worklist?.receipt.maxTurns ?? positiveIntegerOption(options["max-turns"], 12);
   const verificationCadence = new VerificationCadence();
+  let gateAttempted = false;
+  let exhaustionEligible = false;
+  let cleanWorklistTurns = true;
+  let terminalCheckSignal: AbortSignal | undefined;
+  let terminalCheck:
+    | {
+        trigger: "turn-budget-exhausted";
+        status: "passed" | "failed" | "incomplete" | "stale" | "cancelled";
+        modelCompleted: false;
+        confirmed: boolean;
+      }
+    | undefined;
   const focusedVerification: Array<{
     readonly plan: unknown;
     readonly report: VerificationReport;
@@ -2720,6 +2732,11 @@ async function headless(
         options["batch-actions"] === true,
       );
       usages.push(meter.finish());
+      if (
+        worklist !== undefined &&
+        (result.guardNotice !== null || result.results.some((r) => !r.ok))
+      )
+        cleanWorklistTurns = false;
       // A served client cancelled: the turn that observed it has journalled
       // run.cancelled, and continuing would burn the remaining turns
       // rediscovering the flag one proposal at a time.
@@ -2763,6 +2780,7 @@ async function headless(
           });
           continue;
         }
+        gateAttempted = true;
         const outcome: GateOutcome =
           mode === "workspace"
             ? await gate(
@@ -2917,10 +2935,81 @@ async function headless(
         role: "user",
         content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${worklist === undefined ? (recoveryWorklist ?? progress.steer() ?? "") + (verificationCadence.steer() ?? "") : worklist.notice()}`,
       });
+      if (worklist !== undefined && turn + 1 === maxTurns && result.committedMutation)
+        exhaustionEligible = true;
     }
   } catch (error) {
     run.fail(error instanceof Error ? error.message : String(error));
     code = 1;
+  }
+  // A reviewed worklist can finish editing on its final original turn without
+  // the model producing DONE. Record bounded configured-check evidence only;
+  // do not manufacture a model final, renew its budget, or change exit 1.
+  const exhaustedState = run.snapshot();
+  if (
+    worklist !== undefined &&
+    exhaustionEligible &&
+    cleanWorklistTurns &&
+    !gateAttempted &&
+    code === 1 &&
+    commands.length > 0 &&
+    !hooksEnabled &&
+    !extensionsEnabled &&
+    !controller.signal.aborted &&
+    usages.length === maxTurns &&
+    exhaustedState.turn === maxTurns &&
+    !exhaustedState.done &&
+    !exhaustedState.ok &&
+    !exhaustedState.cancelled &&
+    exhaustedState.pendingApproval === null &&
+    worklist.canCheckAtExhaustion(run.journal.all())
+  ) {
+    gateAttempted = true;
+    terminalCheckSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)]);
+    terminalCheck = {
+      trigger: "turn-budget-exhausted",
+      status: "incomplete",
+      modelCompleted: false,
+      confirmed: false,
+    };
+    try {
+      if (terminalCheckSignal.aborted) terminalCheck.status = "cancelled";
+      else if (!worklist.observe(run.journal.all()) || !worklist.ready())
+        terminalCheck.status = "stale";
+      else {
+        const outcome = await gate(
+          run,
+          workspace,
+          config,
+          task,
+          commands,
+          terminalCheckSignal,
+          io,
+          asJson || streamJson,
+          native,
+          hookReports,
+          false,
+          project,
+          sessionId,
+          backend,
+        );
+        const current = worklist.observe(run.journal.all()) && worklist.ready();
+        if (terminalCheckSignal.aborted) terminalCheck.status = "cancelled";
+        else if (!current) terminalCheck.status = "stale";
+        else if (outcome.report !== null && !outcome.report.passed) terminalCheck.status = "failed";
+        else if (
+          outcome.objection === null &&
+          worklist.verifyReport(outcome.report, VERIFY_CONFIRMATIONS, terminalCheckSignal.aborted)
+        ) {
+          terminalCheck.status = "passed";
+          terminalCheck.confirmed = true;
+        }
+      }
+    } catch {
+      // The ordinary gate may throw. No model completion or checked proof
+      // follows an interrupted/failed verification crossing.
+      terminalCheck.status = terminalCheckSignal.aborted ? "cancelled" : "incomplete";
+    }
   }
   if (hooksEnabled) {
     const ended = await runProjectHooks(project.hooks, {
@@ -2944,10 +3033,26 @@ async function headless(
       run.fail("Worklist state changed before finalization; no checked progress.");
       code = 1;
     }
-    if (code !== 0) worklist.clearChecks();
+    if (terminalCheck !== undefined) {
+      const current = worklist.observe(run.journal.all()) && worklist.ready();
+      if (terminalCheckSignal?.aborted || controller.signal.aborted) {
+        terminalCheck.status = "cancelled";
+        terminalCheck.confirmed = false;
+      } else if (!current) {
+        terminalCheck.status = "stale";
+        terminalCheck.confirmed = false;
+      }
+    }
+    if (code !== 0 && !terminalCheck?.confirmed) worklist.clearChecks();
     // Capture one consistent receipt at the verified execution boundary,
     // before asynchronous subscriber draining. It is historical thereafter.
     finalWorklistStatus = worklist.status();
+    if (terminalCheck?.confirmed && !finalWorklistStatus.current) {
+      terminalCheck.status = "stale";
+      terminalCheck.confirmed = false;
+      worklist.clearChecks();
+      finalWorklistStatus = worklist.status();
+    }
     if (code === 0 && !finalWorklistStatus.current) {
       worklist.clearChecks();
       run.fail("Worklist state changed before finalization; no checked progress.");
@@ -2977,7 +3082,14 @@ async function headless(
       : { verification: { status: "not-run", reason: "analysis-only mode" } }),
     usage: { ...usage, actions },
     state: run.snapshot(),
-    ...(finalWorklistStatus === undefined ? {} : { worklist: finalWorklistStatus }),
+    ...(finalWorklistStatus === undefined
+      ? {}
+      : {
+          worklist: {
+            ...finalWorklistStatus,
+            ...(terminalCheck === undefined ? {} : { terminalCheck }),
+          },
+        }),
     impact,
     focusedVerification,
     hooks: {
@@ -3025,7 +3137,9 @@ async function headless(
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
     if (finalWorklistStatus !== undefined)
-      io.out(`  worklist result: ${JSON.stringify(finalWorklistStatus)}`);
+      io.out(`  worklist result: ${JSON.stringify(finalDocument["worklist"])}`);
+    if (terminalCheck?.confirmed)
+      io.out("Configured checks passed; model did not report completion (exit 1).");
     if (finalCode === 0 && mode !== "workspace")
       io.out(`${mode} mode: analysis complete; code verification not run`);
     io.out(

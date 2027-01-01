@@ -463,6 +463,58 @@ export class CheckedWorklist {
   ready(): boolean {
     return this.current() && this.active() < 0;
   }
+  /** Natural exhaustion only: all actions settled successfully, no previous
+   * completion/verification or failure, and an actual last-turn owner edit.
+   * Scope/currentness derives from the existing journal observer, not prose. */
+  canCheckAtExhaustion(events: readonly RunEvent[]): boolean {
+    if (!this.observe(events) || !this.ready()) return false;
+    const proposed = new Set<string>();
+    const started = new Set<string>();
+    const finished = new Set<string>();
+    let turn = 0;
+    let lastTurnEdit = false;
+    for (const event of events) {
+      switch (event.type) {
+        case "turn.started":
+          if (event.turn !== ++turn) return false;
+          break;
+        case "action.proposed":
+          if (proposed.has(event.id)) return false;
+          proposed.add(event.id);
+          break;
+        case "approval.resolved":
+          if (event.decision === "deny" || !proposed.has(event.id)) return false;
+          break;
+        case "action.started":
+          if (!proposed.has(event.id) || started.has(event.id)) return false;
+          started.add(event.id);
+          break;
+        case "action.finished":
+          if (!event.ok || !started.has(event.id) || finished.has(event.id)) return false;
+          finished.add(event.id);
+          break;
+        case "mutation.committed":
+          if (
+            !started.has(event.id) ||
+            finished.has(event.id) ||
+            event.action !== "edit" ||
+            event.operation !== "write" ||
+            !this.latest.has(event.path)
+          )
+            return false;
+          if (turn === this.receipt.maxTurns) lastTurnEdit = true;
+          break;
+        case "run.finished":
+        case "run.reopened":
+        case "run.failed":
+        case "run.cancelled":
+        case "verification.started":
+        case "verification.finished":
+          return false;
+      }
+    }
+    return turn === this.receipt.maxTurns && lastTurnEdit && proposed.size === finished.size;
+  }
   /** A report from the ordinary current completion gate only, never focused
    * checks. All expected confirmations must have actually run in order. */
   verifyReport(
