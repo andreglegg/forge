@@ -1,5 +1,10 @@
 # Can Forge build and fix a real project? — 2026-08-04
 
+> Historical evidence, not current benchmark contract. The v0.3 trusted judge
+> now verifies persistence in fresh Node processes and scores the same authored
+> test suite repeatedly. This changes the suite fingerprint; old scores are
+> not directly comparable. See `docs/NEXT_VERSION_V03.md`.
+
 Three trials with the 30B (`qwen3-coder-30b-a3b`, digest `90169a9caa025170`),
 all verified independently rather than by the agent's own report.
 

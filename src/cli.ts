@@ -1134,6 +1134,7 @@ export async function main(
     }
   }
   const offline =
+    (command === "bench" && typeof options["agent"] === "string") ||
     command === "replay" ||
     command === "compare" ||
     command === "compare-little-coder" ||
@@ -1565,7 +1566,15 @@ export async function main(
   }
   if (command === "bench") {
     const suite = path.resolve(rest[0] ?? path.join(root, "bench"));
-    const tasks = loadSuite(suite);
+    let tasks: ReturnType<typeof loadSuite>;
+    try {
+      tasks = loadSuite(suite);
+    } catch (error) {
+      io.err(
+        `Cannot load benchmark suite: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 2;
+    }
     if (tasks.length === 0) {
       io.err(`No tasks in ${suite}. A task is a directory with task.json and repo/.`);
       return 2;

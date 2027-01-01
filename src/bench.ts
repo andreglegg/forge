@@ -44,6 +44,8 @@ export interface BenchTask {
    * against the files it left behind. Independent of anything forge ran.
    */
   readonly verify: readonly (readonly string[])[];
+  /** Trusted task-authored ESM judge, snapshotted outside the candidate workspace. */
+  readonly judgeSource?: string;
   readonly timeoutSeconds: number;
   /** Directory holding the starting state, copied fresh for each attempt. */
   readonly source: string;
@@ -167,24 +169,45 @@ export function loadSuite(root: string): BenchTask[] {
     const directory = path.join(root, name);
     const manifest = path.join(directory, "task.json");
     if (!existsSync(manifest) || !statSync(directory).isDirectory()) continue;
+    let trustedJudgeDeclared = false;
     try {
       const parsed = JSON.parse(readFileSync(manifest, "utf8")) as {
         prompt?: unknown;
         verify?: unknown;
         guard?: unknown;
+        judge?: unknown;
         timeoutSeconds?: unknown;
       };
-      if (typeof parsed.prompt !== "string" || !Array.isArray(parsed.verify)) continue;
+      trustedJudgeDeclared = parsed.judge !== undefined;
+      if (typeof parsed.prompt !== "string" || !Array.isArray(parsed.verify)) {
+        if (trustedJudgeDeclared)
+          throw new Error(`Invalid task manifest for trusted judge: ${name}`);
+        continue;
+      }
+      let judgeSource: string | undefined;
+      if (parsed.judge !== undefined) {
+        if (typeof parsed.judge !== "string" || !/^[a-zA-Z0-9_-]+\.mjs$/.test(parsed.judge)) {
+          throw new Error(`Invalid trusted judge filename for ${name}`);
+        }
+        const judgePath = path.join(directory, parsed.judge);
+        if (!lstatSync(judgePath).isFile())
+          throw new Error(`Trusted judge is not a regular file: ${name}`);
+        judgeSource = readFileSync(judgePath, "utf8");
+        if (judgeSource.trim().length === 0) throw new Error(`Empty trusted judge: ${name}`);
+      }
       tasks.push({
         name,
         prompt: parsed.prompt,
         verify: parsed.verify as string[][],
+        ...(judgeSource === undefined ? {} : { judgeSource }),
         guard: Array.isArray(parsed.guard) ? (parsed.guard as string[][]) : [],
         timeoutSeconds: typeof parsed.timeoutSeconds === "number" ? parsed.timeoutSeconds : 300,
         source: path.join(directory, "repo"),
       });
-    } catch {
-      // A malformed task.json costs that task.
+    } catch (error) {
+      // A missing or invalid declared judge must not shrink the denominator.
+      if (trustedJudgeDeclared) throw error;
+      // A malformed legacy task.json costs that task.
     }
   }
   return tasks;
@@ -246,6 +269,7 @@ export function fingerprintSuite(tasks: readonly BenchTask[]): string {
         name: task.name,
         prompt: task.prompt,
         verify: task.verify,
+        ...(task.judgeSource === undefined ? {} : { judgeSource: task.judgeSource }),
         guard: task.guard,
         timeoutSeconds: task.timeoutSeconds,
       })}\n`,
@@ -394,6 +418,20 @@ export async function runTask(task: BenchTask, options: RunOptions): Promise<Tas
         damaged = true;
         if (!detail) detail = `guard broken: $ ${command.join(" ")}\n${check.output}`;
         break;
+      }
+    }
+
+    // The source is retained by the runner, not copied into the workspace
+    // where an agent can accidentally replace it. This is not a sandbox for
+    // intentionally hostile candidate code; use an isolated execution host.
+    if (passed && !damaged && task.judgeSource !== undefined) {
+      const check = await execBounded(
+        [process.execPath, "--input-type=module", "--eval", task.judgeSource],
+        { cwd: directory, timeoutSeconds: 120, maxOutputChars: 8_000 },
+      );
+      if (check.code !== 0) {
+        passed = false;
+        detail = `trusted judge failed:\n${check.output}`;
       }
     }
 
