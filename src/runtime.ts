@@ -795,6 +795,17 @@ export class Run {
         continue;
       }
 
+      if (proposal.kind === "edit" && proposal.rewrite) {
+        this.report(results, {
+          id,
+          ok: false,
+          output:
+            "Direct rewrite is not allowed. Use an anchored EDIT or a guarded CREATE after reading the complete file.",
+        });
+        failedThisTurn = true;
+        continue;
+      }
+
       // CREATE over an existing file is how a model spells "replace this
       // wholesale", and it is the only spelling that fits in one reply: a
       // SEARCH/REPLACE has to quote the original as well as its replacement.

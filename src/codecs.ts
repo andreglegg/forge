@@ -463,12 +463,15 @@ export class NativeCodec {
   private readonly repairs = new Set<string>();
   private prose = "";
   private final: string | null = null;
+  private attemptedCall = false;
 
   feed(delta: NativeDelta): ActionProposal[] {
     if (delta.text !== undefined) {
       this.prose += delta.text;
     }
     if (delta.call !== undefined) {
+      this.attemptedCall = true;
+      this.final = null;
       const existing = this.pending.get(delta.call.id);
       if (existing === undefined) {
         this.pending.set(delta.call.id, {
@@ -515,7 +518,7 @@ export class NativeCodec {
       }
     }
     this.order.length = 0;
-    if (this.final === null && emitted.length === 0 && this.prose.trim()) {
+    if (this.final === null && !this.attemptedCall && this.prose.trim()) {
       // A native model that stops calling tools and just talks is finished.
       this.final = this.prose.trim();
     }
@@ -539,7 +542,7 @@ export class NativeCodec {
         this.repairs.add("invalid_native_edit");
         return null;
       }
-      return { kind: "edit", ...parsed.data };
+      return { kind: "edit", ...parsed.data, rewrite: false };
     }
     const tool = toolNamed(name);
     if (tool === undefined) {
