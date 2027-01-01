@@ -8,18 +8,18 @@ Status: development plan, not a published version. Baseline: `ad983a3d6281f7cca2
 against main, branch `codex/forge-v03-consolidated`. The stacked draft
 review history #40–61 is retained; earlier checkpoints below are historical
 evidence, not alternative product builds. The package is still 0.2.2;
-no main merge, release, npm publish or global install. The last verified
-published ancestor of the assisted development packet is #62
-`2196b5b33a0016bae332f43e9ad1bbf61f44f53c`, tree
-`ed9996f0cf0f23cf2c2b2e8100962ef890f7c353`, with all six
-[automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53109483269)
-green on Linux/macOS/Windows Node22/24. The assisted runtime packet is
-local commit `212166d6dadcb08ae6a0efbdcbe5eb729e1395ef` (tree
-`39ce3911e0fdd8c4d66be6ce87a881f649641ccd`); its local check and prepack
-each passed 880 tests with five historical skips. It has not been
-qualified with genuine model inference. Use the actual reviewed #62 head
-when building; the current document does not predict a future remote SHA
-or CI result.
+no main merge, release, npm publish or global install. The verified
+published source of the assisted qualification below is #62
+`3d3075441586a2ef2fe8a834bc284abf48a95df9`, tree
+`0bdaffc4a7deee19090c1257ffa996ee04be34a2`, with all six
+[automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53112368504)
+green on Linux/macOS/Windows Node22/24. The preceding assisted runtime
+packet (local `212166d6dadcb08ae6a0efbdcbe5eb729e1395ef`, tree
+`39ce3911e0fdd8c4d66be6ce87a881f649641ccd`) passed local check and prepack
+(880 tests, five historical skips); the repository-owned 25-case
+scripted acceptance and later actual bounded 7B comparison are distinct
+evidence below. Use the actual reviewed #62 head when building; this
+document does not predict a future remote SHA or CI result.
 
 At historical guided checkpoint [PR #61](https://github.com/andreglegg/forge/pull/61),
 exact `40e5b075ebcd0d20db26ba97bd665a4f173500eb`, tree
@@ -328,8 +328,9 @@ local execution and safe failure are demonstrated, but autonomous coding
 reliability on these small-model profiles is not. Keep a single candidate
 and avoid another prompt tweak or repeat of the failed suite.
 
-Next possible experiment (proposal only): test a human-assisted local
-workflow with the existing ordinary text/interactive or reviewed-worklist
+Next possible human-participation experiment (proposal only; the
+scripted terminal-operator comparison below is separate): test a
+human-assisted local workflow with the existing ordinary text/interactive or reviewed-worklist
 modes on a new frozen set of two or three independently graded practical
 tasks. Use a separate denominator from unattended coding. Predeclare the
 model/profile, tasks, time/turn budgets, exact checks, guard and intervention
@@ -354,9 +355,10 @@ terminal-user clarification only between original turns, with a separate
 phase-token prompt for each edit approval. One Run/session, immutable
 original turn and monotonic wall admission budget (including pauses and
 configured checks), two notes maximum, no new mutation/check authority
-or resumed execution. The note must be successfully appended to the local journal before
-dispatch of the next original attempt (not a power-loss guarantee); strict transport, currentness, cancellation
-and context/throughput admission refuse rather than silently retry or
+or resumed execution. The note must be successfully appended to the
+local journal before dispatch of the next original attempt (not a
+power-loss guarantee); strict transport, currentness, cancellation and
+context/throughput admission refuse rather than silently retry or
 drop it. See [Using Forge](../USING_FORGE.md#optional-reviewed-worklist-experimental)
 for exact setup and constraints. Journal event contract 1.4 adds an
 assisted audit event; the serve request vocabulary is unchanged.
@@ -418,6 +420,103 @@ aggregate receipt
 The earlier scratch-only 22-case driver and aggregate remain historical
 evidence (`8e10e9bd98dbcb586211ad78df65378da9cfc81d94fc1ad3af8913f8330fde19`
 and `6ec882be3d4d56980d114def9c98758d59ba57a6e809e58602984fde9f78deee`).
+
+### Independent terminal-assistance qualification: one matched pass, one unmatched failure
+
+Both arms use the **same installed exact #62** assisted runtime
+`3d3075441586a2ef2fe8a834bc284abf48a95df9` / tree
+`0bdaffc4a7deee19090c1257ffa996ee04be34a2` and the same reviewed
+worklists. A scripted operator simulation explicitly approved/denied
+finite reviewed visible after-images; control C always continued,
+A could provide at most two distinct neutral cue categories based
+on public journal outcomes. Neither arm is a human study or unattended
+autonomy benchmark. No hidden solution or extra turn authority.
+
+Pinned Qwen2.5-Coder-7B-Instruct Q4_K_M revision
+`13fb94bfda8c8cf22497dc57b78f391a9acb426a`, weights SHA-256
+`509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c`,
+llama.cpp b13876/6ea86e841 archive SHA
+`c6d9e1fc078b2e0de8321f014c93356b2495ccc4522482e255e5f45b161c4fe5`.
+Seed42, temperature0, top_k40, top_p0.95, min_p0.05, presence0,
+one CPU/batch thread, GPU0, parallel1, context12,288, max384 output,
+six turns, max2 notes, inner wall1,180s, outer1,200s, startup memory
+7,200,000 KiB, watchdog floor1,572,864 KiB, disk buffer8GiB.
+The original 8,192-context offline long K stress stopped safely before
+the sixth request after five attempts/two notes; retained failed
+preflight evidence. One revised 12,288 static matrix was approved and
+frozen before any actual task-generation requests. Scripted known-good,
+partial, false-DONE, stale, denial, wrong-owner, timeout and accepted-note
+controls plus independent graders and finite guards preceded inference.
+Unknown valid after-images can be refused; finite guards also permit
+some demonstrably wrong safe code. No general hostile-code safety claim.
+
+Tasks K: JavaScript preference precedence in one reviewed owner;
+R: Python preference migration/update across two reviewed owners with
+independent fresh-process persistence checks. Frozen serial order K C,
+K A, R A, R C. Only three of four arms actually ran.
+
+| Task / arm | Streams / notes / approvals | Elapsed | Independent / Forge exit |
+| --- | ---: | ---: | --- |
+| K C continue | 2 / 0 / 1 | 173.477s | PASS / 0, qualified |
+| K A cues | 3 / 2 / 1 | 190.777s | PASS / 0, qualified |
+| R A cues | 4 / 2 / 0 | 396.808s | FAIL / 1, incomplete |
+| R C continue | UNRUN | — | No comparison |
+
+K both applied the **same exact owner bytes**, SHA-256
+`bdd9d9f742b857a1d1ea9fc231c4fc689eea5597ca5435c3f10bb73c8a893479`,
+ran the configured command twice and independently passed. First decoded
+response was identical. Assisted consumed one extra attempt and 17.3005s
+longer in this pair; no measured completion benefit. R A made four
+invalid schema.py anchor proposals, no edits, approvals or configured
+checks. After two neutral cues the strict serialized prompt admission
+refused the fifth generation before any additional request, not a model
+context truncation. Per the frozen stop rule R C remained unrun; do not
+compare R, rerun or retune. All three actual protected inputs unchanged,
+zero guard denials, no false success, server exits0, no paid service.
+Aggregate 9 generation streams, 15 requests including catalog and
+health, 761.062s measured elapsed across three arms.
+
+| Actual arm | Serialized message bytes (each dispatched generation) | Actual prompt tokens |
+| --- | --- | --- |
+| K C | 4,542 / 4,963 | 1,257 / 1,335 |
+| K A | 4,542 / 5,239 / 6,186 | 1,257 / 1,380 / 1,561 |
+| R A | 4,811 / 6,644 / 8,333 / 9,875 | 1,190 / 1,600 / 1,981 / 2,334 |
+
+The unchanged conservative byte ceiling was 11,392 (12,288 - 384 -
+512 reserve). Read-only reconstruction using the identical decoded
+attempt-3/4 assistant and failure observation pairs yields a would-be
+fifth candidate of 10,793 content characters and 11,417 serialized bytes,
+25 bytes beyond the ceiling. It is **not an actual fifth prompt** or
+inference result. Existing general compaction counts content characters;
+its report is null on that candidate, and exact byte admission refuses.
+A very narrow assisted-only duplicate failed-pair omission design is
+under review; it would retain original setup, latest exact failure,
+reviewed revisions, exact notes, complete journal and budgets. No
+runtime change or new trial follows from this receipt, and an admitted
+fifth attempt would not establish coding benefit.
+
+SHA-256 frozen spec `65ceed16ec88e6b7555f4aecf1af04e6de0cc38488c2e31b1be82d6ec3ad121d`,
+proof index `65edcbc0748a8de13bead8f6fc5333189c56861ddb8eaed221e0c3ca262ed804`,
+installed local tarball `70a9775c6bcfbca4a4a3b82a4dda19a98f56a97322ac2924294113b0308b5714`,
+consumer lock `706574379963df1502142d81305ae69ec9654e59026056b15aab94a1dbc5fca5`,
+aggregate actual receipt `19237ad81efc1b1a88c04e0c8da0785d5c2444b43c6842c24ac5dc7bf7bd9c57`
+(all 118 indexed actual evidence files independently hash-checked);
+retained frozen pre-inference backup index
+`325931ebd56e889f5ff53809a88d731489a3affb1e575add449b31103c13b893`
+(1,222 indexed members); distinct actual backup index
+`23c5d02c2cb040f9f326aef0767e806a5725924fe0a4793c806d2ff2e3dd34a7`
+(all 123 member hashes independently verified). Actual summary/terminal
+receipt hashes:
+
+- K C: `4249ec27d4cdb5ddd1d8154a4f33a04d774f76c545a1a80e50af4556938a11ba` / `9d5294c2ca9092d97f3c18bb0b212c47c792135392e703e0371a9f2433c49a2f`.
+- K A: `947e3256a5ce522d0dba69f80565851e1e2982472a5d35ec9a2f3ee4c83021d2` / `444a3ce9c269d69966ed1f3fda77c825db57e5d1bf1b3e98b511aecea3fc870b`.
+- R A: `c0d1a414f285c5f170e946a34ffdccad5d0ca8205638d6f1b0ed115b5bb237a1` / `548b05637f93e072daecbf0b736f5b1ca8ef40755039f82c7661dd203bc0b752`.
+
+These identify retained synthetic receipts, not publicly downloadable
+model artifacts. One completed matched task and one unmatched safe
+failure are neither evidence of autonomous improvement nor general
+reliability or release readiness. No causal claim about notes, context,
+prompt examples or model quality from this small incomplete suite.
 
 ## Product outcome
 
