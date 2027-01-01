@@ -39,6 +39,8 @@ export function wireFor(baseUrl: string): Wire {
 export interface NativeOptions {
   readonly signal?: AbortSignal | undefined;
   readonly fetchLike?: typeof globalThis.fetch | undefined;
+  /** Opt-in doctor diagnostic only: normal native decoding stays unchanged. */
+  readonly strictProbe?: boolean;
 }
 
 /** Stream a turn as normalized deltas, whichever wire the endpoint speaks. */
@@ -48,6 +50,9 @@ export async function* streamNative(
   options: NativeOptions = {},
 ): AsyncGenerator<NativeDelta> {
   const wire = wireFor(config.baseUrl);
+  const strictProbe = options.strictProbe === true;
+  if (strictProbe && wire !== "openai") throw new NativeProbeFrameError("invalid-native-call");
+  const probeState: ProbeFrameState = { providerId: null, finished: false };
   const fetchLike = options.fetchLike ?? globalThis.fetch;
   const key = process.env[config.apiKeyEnv] ?? "";
 
@@ -84,7 +89,8 @@ export async function* streamNative(
     throw new Error("the endpoint returned no body");
   }
 
-  for await (const frame of sseFrames(response.body)) {
+  for await (const frame of sseFrames(response.body, strictProbe)) {
+    if (strictProbe) validateOpenAIProbeFrame(frame, probeState);
     const deltas = wire === "anthropic" ? fromAnthropic(frame) : fromOpenAI(frame);
     for (const delta of deltas) {
       yield delta;
@@ -140,7 +146,10 @@ function anthropicBody(
  * frames differs entirely. A malformed frame is skipped: it costs one delta,
  * where throwing would cost the turn.
  */
-async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+async function* sseFrames(
+  body: ReadableStream<Uint8Array>,
+  strictProbe = false,
+): AsyncGenerator<unknown> {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
@@ -156,9 +165,87 @@ async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<unkn
       try {
         yield JSON.parse(payload);
       } catch {
-        // One lost frame, not a failed request.
+        if (strictProbe) throw new NativeProbeFrameError("invalid-native-call");
+        // One lost frame, not a failed request for normal native callers.
       }
     }
+  }
+  if (strictProbe && (buffer + decoder.decode()).trim())
+    throw new NativeProbeFrameError("incomplete-native-stream");
+}
+
+export class NativeProbeFrameError extends Error {
+  constructor(readonly reason: "incomplete-native-stream" | "invalid-native-call") {
+    super(reason);
+  }
+}
+
+interface ProbeFrameState {
+  providerId: string | null;
+  finished: boolean;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The ordinary wire translator is deliberately permissive. Only the explicit
+ * no-effect doctor probe requires proof of a single choice, unambiguous call
+ * identity, and a successful terminal reason before using that translator. */
+function validateOpenAIProbeFrame(frame: unknown, state: ProbeFrameState): void {
+  if (
+    !record(frame) ||
+    frame["error"] != null ||
+    !Array.isArray(frame["choices"]) ||
+    frame["choices"].length > 1
+  )
+    throw new NativeProbeFrameError("invalid-native-call");
+  if (frame["choices"].length === 0) return; // usage-only metadata
+  const choice: unknown = frame["choices"][0];
+  if (!record(choice) || (choice["index"] !== undefined && choice["index"] !== 0))
+    throw new NativeProbeFrameError("invalid-native-call");
+  if (state.finished) throw new NativeProbeFrameError("incomplete-native-stream");
+  const delta = choice["delta"];
+  if (delta !== undefined && !record(delta)) throw new NativeProbeFrameError("invalid-native-call");
+  if (record(delta)) {
+    if (delta["function_call"] != null) throw new NativeProbeFrameError("invalid-native-call");
+    const calls = delta["tool_calls"];
+    if (calls != null) {
+      if (!Array.isArray(calls) || calls.length > 1)
+        throw new NativeProbeFrameError("invalid-native-call");
+      for (const call of calls as unknown[]) {
+        if (
+          !record(call) ||
+          call["index"] !== 0 ||
+          (call["type"] !== undefined && call["type"] !== "function")
+        )
+          throw new NativeProbeFrameError("invalid-native-call");
+        const id = call["id"];
+        if (id !== undefined) {
+          if (
+            typeof id !== "string" ||
+            !id ||
+            (state.providerId !== null && state.providerId !== id)
+          )
+            throw new NativeProbeFrameError("invalid-native-call");
+          state.providerId = id;
+        }
+        const fn = call["function"];
+        if (
+          fn !== undefined &&
+          (!record(fn) ||
+            (fn["name"] !== undefined && typeof fn["name"] !== "string") ||
+            (fn["arguments"] !== undefined && typeof fn["arguments"] !== "string"))
+        )
+          throw new NativeProbeFrameError("invalid-native-call");
+      }
+    }
+  }
+  const reason = choice["finish_reason"];
+  if (reason != null) {
+    if (reason !== "tool_calls" && reason !== "stop")
+      throw new NativeProbeFrameError("incomplete-native-stream");
+    state.finished = true;
   }
 }
 

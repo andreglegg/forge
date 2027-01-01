@@ -83,6 +83,7 @@ import {
 } from "./isolation.js";
 import { McpManager } from "./mcp.js";
 import { streamNative } from "./native.js";
+import { probeNativeCapability } from "./native-probe.js";
 import {
   load as loadObject,
   loadBytes as loadObjectBytes,
@@ -174,6 +175,7 @@ const USAGE = [
   "  forge init               save detected project settings to forge.json",
   "  forge init --url <base> [--model <id>]  save an explicit model endpoint (offline)",
   "  forge doctor --catalog-only  check model discovery without generation",
+  "  forge doctor --native-probe  explicitly test native decoding (one model request; chosen paid endpoint may charge)",
   "  forge                    start interactive chat in the current directory",
   "",
   "Commands:",
@@ -1058,6 +1060,43 @@ export async function main(
   input: ServeInput = process.stdin,
 ): Promise<number> {
   const { command, rest, options } = parseArgs(argv);
+  const nativeProbeRequested = argv.some(
+    (token) => token === "--native-probe" || token.startsWith("--native-probe="),
+  );
+  if (nativeProbeRequested) {
+    const allowedValues = [
+      "repo",
+      "profile",
+      "url",
+      "model",
+      "api-key-env",
+      "context",
+      "max-tokens",
+    ];
+    const flags = argv.filter((token) => token.startsWith("--"));
+    if (
+      command !== "doctor" ||
+      options["native-probe"] !== true ||
+      rest.length !== 0 ||
+      new Set(flags).size !== flags.length ||
+      Object.entries(options).some(([name, value]) =>
+        name === "native-probe" || name === "json"
+          ? value !== true
+          : !allowedValues.includes(name) || typeof value !== "string" || !value.trim(),
+      ) ||
+      ["context", "max-tokens"].some(
+        (name) => options[name] !== undefined && !/^[1-9][0-9]{0,8}$/.test(String(options[name])),
+      ) ||
+      (options["api-key-env"] !== undefined &&
+        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(options["api-key-env"])))
+    ) {
+      io.err(
+        "--native-probe requires forge doctor, no task or catalog-only flag, and only explicit endpoint/model/profile and optional context/token settings.",
+      );
+      return 2;
+    }
+  }
+
   if (options["version"] === true || command === "version") {
     io.out(FORGE_VERSION);
     return 0;
@@ -1228,6 +1267,10 @@ export async function main(
     command === "profiles" ||
     command === "doctor";
   const projectResult = readProjectConfig(root);
+  if (nativeProbeRequested && projectResult.errors.length > 0) {
+    io.err("Invalid forge.json; fix the project configuration before native probing.");
+    return 2;
+  }
   for (const warning of projectResult.warnings) io.err(warning);
   for (const error of projectResult.errors) io.err(error);
   if (projectResult.errors.length > 0) return 2;
@@ -1276,6 +1319,20 @@ export async function main(
   }
   if (typeof options["temperature"] !== "string" && profile.temperature !== undefined) {
     config = { ...config, temperature: profile.temperature };
+  }
+  if (nativeProbeRequested) {
+    io.err(
+      "Native probe may send one generation request to the selected endpoint. A metered endpoint may charge.",
+    );
+    const result = await probeNativeCapability(config);
+    if (options["json"] === true) io.out(JSON.stringify(result, null, 2));
+    else {
+      io.out(`Native tool decoding: ${result.nativeProbe.status} (${result.nativeProbe.reason})`);
+      io.out(
+        "No tool was executed, verification was not run, and model and mode remain unchanged.",
+      );
+    }
+    return result.ok ? 0 : 2;
   }
   if (typeof options["max-turns"] !== "string" && profile.maxTurns !== undefined) {
     options["max-turns"] = String(profile.maxTurns);
