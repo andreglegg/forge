@@ -43,6 +43,21 @@ pass the secret itself. Init is offline and only saves explicit flags (not
 inherited environment variables, default model names, or keys). Existing
 `forge.json` files are not overwritten; conflicting init settings return an
 error. To change an existing project, edit its config or select a profile.
+If you explicitly want to test native tool decoding, use the configured model
+(or choose an advertised ID) with `forge doctor --native-probe --model <id>`.
+This sends one catalog GET and at most one small native model request to your
+selected OpenAI-compatible endpoint (a metered endpoint can charge). It may
+wait up to four minutes on a CPU. It does not execute a tool, open the synthetic
+path, read project source, run a verifier, create a session or change your
+configuration; it uses the normal native schema and codec. `demonstrated`
+means that the expected single synthetic call decoded with a clean successful
+terminal reason and unambiguous wire identity, not that a
+model can safely edit code. `not-demonstrated` or `inconclusive` means there is
+no such proof. Plain text or JSON-looking prose is not native tool evidence.
+The normal doctor and `--catalog-only` behavior are unchanged; text remains
+the default protocol, and no native setting or model is selected automatically.
+Use `--json` for the separate `nativeProbe` receipt and exit status.
+
 Doctor shows advertised IDs and context where available. An HTTP-200 error
 or empty, whitespace-only or malformed completion is not reported as a healthy runtime. A nonblank reasoning-only first token confirms generation, not tool/protocol competence. A catalog
 check is deliberately not proof that a model can generate. No endpoint scans,
