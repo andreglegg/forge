@@ -547,6 +547,21 @@ export class Workspace {
       throw new WorkspaceError(`${relative} does not exist; use CREATE to add it`);
     }
     const beforeBytes = exists ? readFileSync(target) : null;
+    const baseRevision = beforeBytes === null ? null : revisionOfBytes(beforeBytes);
+    if (
+      proposal.baseRevision !== null &&
+      proposal.baseRevision !== undefined &&
+      proposal.baseRevision !== baseRevision
+    ) {
+      throw new WorkspaceError(
+        `the supplied base revision is stale for ${relative}. Read the file again before editing.`,
+      );
+    }
+    if (proposal.operations.some((operation) => operation.expectedMatches !== 1)) {
+      throw new WorkspaceError(
+        "each edit operation must expect exactly one match; use unique anchors.",
+      );
+    }
     const before = beforeBytes?.toString("utf8") ?? "";
     let after = before;
     let repairNotice: string | undefined;
@@ -589,9 +604,7 @@ export class Workspace {
           proposal.operations.length === 1 &&
           operation.expectedMatches === 1
         ) {
-          const revision = revisionOfBytes(beforeBytes);
-          if (proposal.baseRevision === null || proposal.baseRevision === revision)
-            throw new AnchorMissError(message, relative, revision);
+          throw new AnchorMissError(message, relative, revisionOfBytes(beforeBytes));
         }
         throw new WorkspaceError(message);
       }
@@ -613,7 +626,6 @@ export class Workspace {
       );
     }
     const hunks = diffLines(before, after);
-    const baseRevision = beforeBytes === null ? null : revisionOfBytes(beforeBytes);
     const afterRevision = revisionOfContent(after);
     const mode = exists ? portableMode(lstatSync(target).mode) : portableMode(0o644);
     const added = hunks.filter((h) => h.kind === "add").length;
@@ -1059,7 +1071,8 @@ function countOf(haystack: string, needle: string): number {
   let index = haystack.indexOf(needle);
   while (index >= 0) {
     count += 1;
-    index = haystack.indexOf(needle, index + needle.length);
+    // Even overlapping literal occurrences make the anchor ambiguous.
+    index = haystack.indexOf(needle, index + 1);
   }
   return count;
 }

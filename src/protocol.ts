@@ -51,9 +51,9 @@ export const EditOperation = z.strictObject({
   search: z.string(),
   replace: z.string(),
   /**
-   * How many matches the model expects. Anything else is a failed proposal
-   * rather than a guess: editing the first of three identical anchors is how a
-   * plausible patch lands in the wrong function.
+   * Exactly one match is required for live edits. Keep the historical numeric
+   * shape for journals; previews refuse other counts rather than choosing the
+   * first of several identical anchors.
    */
   expectedMatches: z.number().int().min(1).default(1),
   /** Text-codec-only evidence: all outer block markers use this space prefix. */
@@ -79,15 +79,22 @@ export const EditProposal = z.strictObject({
   operations: z.array(EditOperation).min(1),
   /**
    * sha256 of the file as the model was shown it, or null for a creation.
-   * Re-checked at commit time; a mismatch is a stale proposal.
+   * When supplied, checked against exact preview bytes. The approved preview
+   * has its own revision guard at commit time; null preserves legacy behavior.
    */
   baseRevision: z.string().nullable().default(null),
 });
 export type EditProposal = z.infer<typeof EditProposal>;
 
 /** The provider-facing arguments for the native `edit` tool. */
-export const NativeEditArguments = EditProposal.omit({ kind: true }).extend({
-  operations: z.array(EditOperation.omit({ textMarkerIndent: true })).min(1),
+export const NativeEditArguments = EditProposal.omit({ kind: true, rewrite: true }).extend({
+  operations: z
+    .array(
+      EditOperation.omit({ textMarkerIndent: true }).extend({
+        expectedMatches: z.literal(1).default(1),
+      }),
+    )
+    .min(1),
 });
 
 export const CallProposal = z.strictObject({
