@@ -16,7 +16,7 @@ This table describes the executable TypeScript product in `src/`.
 | Command execution | Shipped | Token arrays, no shell, reduced environment, timeout and process-group termination. |
 | Verification gate | Shipped | Detected/configured commands and confirmation of a passing suite. Node detection understands npm/pnpm/Yarn/Bun and prefers `check`; configured checks can safely select repository subdirectories for monorepos. |
 | Sessions/show/undo | Shipped | Crash-tolerant repository-local journals and revision-guarded undo. |
-| Interactive session resume | Shipped | `/resume [id]`, `forge continue [id]`, and `forge resume [id]` restore observable trace and tool evidence. |
+| Interactive session resume | Shipped | `/resume [id]`, `forge continue [id]`, and `forge resume [id]` recover bounded request-level journal facts without replaying actions or restoring approvals. |
 | Evidence-preserving compaction | Shipped | Long transcripts retain stable setup, newest turns, prior failures, source locations, and explicit user constraints under a deterministic character budget. |
 | Decoder replay | Shipped | Offline conversion/repair measurement from retained traces. |
 | Benchmark and Polyglot adapters | Shipped | Reproducible identities, resume, comparisons, infrastructure classification. |
