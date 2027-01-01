@@ -491,6 +491,41 @@ Forge exit 1 and model completion false. Ordinary explicit DONE and default
 runs are unchanged. No real-model rerun, broad improvement or whole-task
 qualification claim.
 
+### Explicit guided existing-owner text editing (offline mechanism)
+
+Proposal SHA-256 `09d113861d2014c50e42c204640e0bb22fd1bf5591e3a721ed1c828c27ffecc2`.
+The varied-workflow failures motivate a narrowly scoped opt-in guided mode
+for an existing reviewed worklist, not another automatic anchor repair.
+One bounded exact numbered owner card per original turn, one strict
+VIEW/PATCH/DONE command, immutable card and revision, selected globally unique
+whole-line exact text converted to the existing guarded EditProposal (no
+create/rewrite or marker fallback), normal approval and configured gate.
+First slice excludes one-line files/whole-file ranges, long/large/linked/binary/
+CRLF owners and non-text/non-worklist modes, no automatic default/model switch.
+Actual text stream must provide one choice and one data line per complete
+blank-separated event, explicit successful stop, DONE and clean EOF, no
+late/malformed/duplicate/error frames; a separate 300s
+deadline and existing cancellation apply, no additional generation/retry.
+Preflight validates explicit task/context/output/owner and positive throughput
+bounds before provider and refuses root project guidance, nonempty scope
+guidance/skill directories or ambiguous paths using metadata only; the ordinary
+reviewed worklist remains necessary for such projects. Ordinary catalog/health
+requests are separate from the one-generation-per-turn limit.
+Short prompts retain the original task, current owner status, one current
+card and bounded factual prior outcome, not raw accumulated transcript.
+No user data beyond reviewed owner cards sent by this mode; no new command or
+mutation authority. See USING_FORGE.md for workflow and limitations.
+
+Deterministic tests include byte-identical replay of all 17 old actual T/P/J
+candidate response texts as refused guided parser inputs, not adapted or
+reinterpreted edits. No actual model rerun. The next frozen independent
+comparison should give the same new owner/check hints and manifest to ordinary
+reviewed worklist and guided arms, using the same pinned local profile and
+fixed budget. Separately score model + configured + independent completion,
+code-only partials, false success, exact anchor/read/truncation failures,
+elapsed, prompt/reply and setup costs. Existing historical default comparison
+is not a matched guided comparator. No broad model ranking or release claim.
+
 ## No-paid-compute development and evaluation
 
 1. Dot Cloud checkout only: `npm ci`, `npm run check`, `npm run build`, `npm pack --dry-run`, `node bin/forge replay bench/traces/`. No model keys required. All deterministic tests run before promotion, including negative controls.

@@ -293,6 +293,47 @@ only what the configured commands inspect. Incomplete, failed, cancelled or
 stale evidence never marks steps checked. Historical show is not current proof,
 and worklist execution still cannot resume.
 
+**Experimental guided short edits.** For a small reviewed existing-file task
+where a local model struggles to quote exact anchors, explicitly add
+`--guided-edit --context 4096 --max-tokens 256` to the reviewed text worklist
+run. A compatible profile can supply context/output limits instead. This is
+not a default or a provider/model switch. It requires a task no larger than
+1024 bytes, context at least 4096 and output limit 1–1024, and current direct
+indexed UTF-8 LF owner files of 2+ lines (16 KiB maximum, lines <=512 bytes).
+It refuses binary/linked/aliased, CRLF, oversized or unsupported owners and
+does not create/delete/rewrite files, infer ownership or run arbitrary model
+commands. Use ordinary editing when a task is outside this narrow scope. Guided mode
+does not silently drop project guidance: a root AGENTS.md or CLAUDE.md
+entry, nonempty scoped .forge/instructions or .forge/skills directory,
+or ambiguous guidance path refuses before provider contact. No guidance
+file content is read or transmitted by this check; use the ordinary
+reviewed worklist for projects needing these instructions. Empty direct
+guidance directories are acceptable. This adds a deliberate setup
+restriction, not an instruction override.
+
+Forge shows the model one numbered owner card at a time. `VIEW o1 1 END`
+selects a visible window; `PATCH v1 3 4 "replacement\n" END` proposes an
+exact inclusive visible line range against that one-use card (at most
+12 old/new lines and 1024 replacement bytes), and `DONE END` reports model
+completion. These are **model replies**, not new terminal commands. The
+replacement is literal JSON-string text, including indentation and matching
+newline boundary; an ambiguous repeated anchor or whole-file range refuses.
+Every edit remains subject to ordinary exact preview, approval, revision
+checks and configured verification. One command per original turn, one
+generation POST (no retries, separate ordinary startup catalog/health),
+complete single-choice text SSE with one data line per complete blank-separated
+event and explicit stop and DONE required, no malformed/late/truncated response repair. Each
+generation has a separate 300-second deadline; cancellation still wins.
+A positive configured tokens-per-minute cap also limits each compact prompt
+conservatively (UTF-8 bytes plus output and safety reserve); this is
+per-request admission, not minute-wide rate pacing.
+A fresh short card and current progress are supplied each turn, not a long
+history of invented anchors. No extra model turns or hidden authority,
+and a terminal checked receipt without model DONE still exits 1. This
+experimental route is useful to test with a reviewed local endpoint on a
+disposable project; it is not yet an actual-model quality result. Ordinary
+text/native/interactive workflows are unchanged.
+
 If you prefer to write the execution manifest manually, the format below is
 schematic: replace each `SHA256` with the exact 64-digit lowercase SHA-256 of
 the named file's bytes (e.g. `shasum -a 256 <file>` on macOS), and hash the exact
