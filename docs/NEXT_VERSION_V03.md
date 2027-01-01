@@ -152,6 +152,69 @@ B-G `b9a44ae7316accb1963822348b7b237ed0709ca9f0867103b408918c3cbb96b2`;
 B-O `e18570def20d4d65e75aa15e419e5205844ac910c1374a48f8fce0255204b6e8`.
 These identify retained evidence, not downloadable npm artifacts.
 
+### Independent 7B default-text qualification: no full passes
+
+The next predeclared comparison tested Qwen2.5-Coder-7B-Instruct Q4_K_M
+(revision `13fb94bfda8c8cf22497dc57b78f391a9acb426a`, weights SHA-256
+`509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c`).
+Same pinned llama.cpp b13876/6ea86e841 CPU runtime (archive SHA
+`c6d9e1fc078b2e0de8321f014c93356b2495ccc4522482e255e5f45b161c4fe5`),
+context4096, max384 output, six turns, seed42, temperature0, top_k40,
+top_p0.95, min_p0.05, presence0, one CPU/batch thread, GPU0, parallel1.
+Per-arm wall cap1200s, available memory prelaunch7,000,000 KiB, floor
+1,572,864 KiB, disk buffer8GiB. Exact installed public baseline B
+`ad983a3d6281f7cca21c123fb5e98926ad7ee206` versus candidate C
+`40e5b075ebcd0d20db26ba97bd665a4f173500eb` (same runtime as consolidated
+draft #62); both used default text with the same task/profile/checks,
+no worklist, guided mode, extra owner hints, metered inference or retries.
+
+Three fresh independent synthetic tasks: X TypeScript event sorting and
+pagination without input mutation; Y Python half-open booking overlap
+and existing validation/error contract; Z persistent Python SQLite
+queue register/finish with parameterized SQL and separate CLI processes.
+Known-good, partial, wrong and false-completion controls were frozen
+before inference; approved finite after-images and protected inputs
+restrict source/command effects. Finite approval can refuse unknown
+valid alternatives; no valid alternative was identified in actual
+responses. This is not a general arbitrary-code isolation guarantee.
+Serial order X B/C, Y C/B, Z B/C.
+
+| Task | Baseline elapsed / streamed turns | Candidate elapsed / streamed turns | Independent pass; qualified |
+| --- | ---: | ---: | --- |
+| X | 244.957 s / 5 | 241.647 s / 5 | Neither |
+| Y | 124.015 s / 6 | 124.045 s / 6 | Neither |
+| Z | 283.008 s / 5 | 283.721 s / 5 | Neither |
+
+Both **0/3 independent code passes and 0/3 qualified completions**.
+All six returned CLI1, no committed edits, no configured verification,
+no false success, unchanged protected inputs; all servers exited0.
+32 streamed turns, 44 total requests including startup health/catalog,
+all32 explicit stop finishes; aggregate measured elapsed1301.392s.
+All 16 paired decoded response texts were identical. X incurred two
+finite-guard denials per arm for demonstrably incorrect feed after-images
+and an anchor miss. Y alternated reads and malformed/no-action edits
+with the wrong required preserved error text; no finite-guard denial.
+Z proposed an ambiguous anchor, then repeated nonexistent anchors
+and unsupported DONE, correctly refusing completion. These are bounded
+matched failures of this profile, not a universal model ranking or new
+release qualification. Faster or identical failure is not a coding win.
+
+SHA-256: frozen spec
+`a0830d39d3b3862415eb0cbbaa65e2cd972d0beac40d7352daafb77565999f6f`,
+proof index `1861eae3a7d9c02fe5866a497cb47442f9ac177471640f5efdb299cd20589a29`,
+aggregate actual receipt `6beb32d27a5dcca4f68681a3f1af639d2b5929661800cd644527be08fcc18346`
+(all 284 indexed actual files independently hash-checked). Installed
+baseline tarball `efd793150c761dd06d1876f7db1534931f8990b8f158f29fec7a6bc9511df085`
+and candidate tarball `d879af6a11b5e82ac40b052f18b68fc5e4e85341971ef5b626be4548242e42e4`.
+Actual arm summary/wire hashes:
+
+- X B: `834d18f1292d00c45ed1ac653473f10477a92f01b24d0e7a9aaa6a9bf5f1a658` / `0b48e762df489d4246aa89236f36358896b0e537ee74b37bf78e9a37b6af8564`.
+- X C: `accb2ece1b7fec9499e7977249e6ae6dc7d6d76d0e1fb83350cf0882374940f2` / `76e53af263c57497c0f212a4980bec7bfa57e7ab6a3a3d88528f422af8f8fe19`.
+- Y C: `0d9bdc6619c5e2f6380e21d0e8b21110541c2d743a9a3b9a7bfa2088d5cba1ff` / `38bd57a8075fcd3dcdc5b17bccdc399834e5a70bdd2bf3cce357595cc41558af`.
+- Y B: `6f5cd3fea43f65181adf67efa3ef115e2655318934c4ba8249366127f8f4e029` / `062dd36ef289ccc2e7af0cc1da972f9461285c74490303916602daf15c6b3111`.
+- Z B: `f3050fc35ccad31857996535e12167148bc5641545ad278fdb1413b552975a43` / `e9194dab9a23575aba678a62aa6dc2bbc5645357271ed8115f361b1ac21a76cc`.
+- Z C: `5201dd1ccc69180f2f50ba5975c7c11c0b3b75bc6c6675af3d0780029b6b6900` / `7abdeba285eef8aa992f95de9fa4d73bca70da1341e7ef12a6aa59d548ef2c0b`.
+
 ### Try the source-pinned candidate without replacing stable Forge
 
 Use Node >=22.12 (Node22/24 CI), Git and an already running local
@@ -243,25 +306,29 @@ requirements, not as a recommendation to replace normal text editing.
   separate. No reliable general autonomous multi-file coding or release
   claim. Earlier source-specific receipts remain below.
 
-Next, qualify the existing ordinary reviewed workflow with a predeclared
-7B category if memory, latency and context capacity permit, rather than
-repeat failed 3B prompts. Freeze one pinned model/profile, two fresh
-independently graded existing-project tasks of different kinds and one
-persistent fresh-process workflow before inference; compare public
-baseline default text against candidate default text under equal budgets
-(without worklists or unmatched ownership/check hints). Any ordinary
-reviewed-worklist or user-assisted track is separate: predeclare comparable
-inputs, allow the same person to choose owners/checks and approve or correct
-proposals with fixed intervention limits, and report its own denominator,
-setup/assistance time and completed configured + independent checks. Do not
-attribute an unpaired manifest or hints to a runtime improvement. No post-result
-retry selection, model ranking from a single sample, hidden fallback or
-paid compute. Keep no-write safe failures, exact artifacts, partials,
-protected changes, false success, request counts, timing and infrastructure
-failures explicit. Confirm hostile-code isolation before untrusted
-real-project execution; fresh actual Mac/Windows installed consumer
-acceptance, worklist resume, semantic planning and broader provider
-support remain open. Review exact suite and guards before any inference.
+The #61 fresh 7B default-text comparison was also 0/3 per arm. No-cost
+local execution and safe failure are demonstrated, but autonomous coding
+reliability on these small-model profiles is not. Keep a single candidate
+and avoid another prompt tweak or repeat of the failed suite.
+
+Next possible experiment (proposal only): test a human-assisted local
+workflow with the existing ordinary text/interactive or reviewed-worklist
+modes on a new frozen set of two or three independently graded practical
+tasks. Use a separate denominator from unattended coding. Predeclare the
+model/profile, tasks, time/turn budgets, exact checks, guard and intervention
+limits (for example, at most two explicit human corrections per task).
+Measure ownership/check setup time, number of human corrections and approval
+decisions separately, model turns/requests, elapsed, exact changes,
+configured + independent success, partials, safe failure and protected
+damage; do not silently provide a solution or renew an exhausted budget.
+If comparing modes or runtimes, provide matched ownership hints and
+assistance under the same predeclared rules, not one-sided extra context.
+A completed human-assisted task is not autonomous completion. No new
+runtime change or experiment authorized here; review exact design first.
+Confirm hostile-code isolation before untrusted real-project execution;
+fresh actual Mac/Windows installed consumer acceptance, worklist resume,
+semantic planning and broader provider support remain open. No paid
+compute or hidden fallback.
 
 ## Product outcome
 
