@@ -341,6 +341,18 @@ configured-check evidence still exits 1 without model DONE.
 No worklist execution resume or silent fresh budget. This is a
 human-assisted mechanism, not evidence of improved autonomous coding.
 
+For reproducible offline acceptance, the repository includes an optional
+Linux/POSIX Python 3 stdlib PTY smoke (not a cross-platform CI prerequisite).
+It uses the already built CLI and a scripted loopback server, not an actual
+model or metered endpoint. Only the explicitly new receipt directory is
+retained; project, home and temporary directories are disposable.
+
+```sh
+npm run build
+smoke=$(mktemp -d)
+python3 -I scripts/assisted-pty-smoke.py --out "$smoke/receipts"
+```
+
 **Experimental guided short edits.** For a small reviewed existing-file task
 where a local model struggles to quote exact anchors, explicitly add
 `--guided-edit --context 4096 --max-tokens 256` to the reviewed text worklist

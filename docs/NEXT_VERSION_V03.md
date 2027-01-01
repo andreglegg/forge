@@ -4,26 +4,39 @@ Status: development plan, not a published version. Baseline: `ad983a3d6281f7cca2
 
 ## Integrated candidate handoff
 
-**One nominated runtime candidate**, [PR #61](https://github.com/andreglegg/forge/pull/61),
-exact remote `40e5b075ebcd0d20db26ba97bd665a4f173500eb`, tree
-`52820aa6ef9c14ce9ed2ae67c3da4790f8bfcaa5`. The stacked draft review
-history #40–61 is retained; earlier checkpoints below are historical
+**One consolidated review candidate**, [PR #62](https://github.com/andreglegg/forge/pull/62)
+against main, branch `codex/forge-v03-consolidated`. The stacked draft
+review history #40–61 is retained; earlier checkpoints below are historical
 evidence, not alternative product builds. The package is still 0.2.2;
-no main merge, release, npm publish or global install. All six
-[automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53103832823)
-passed on Linux/macOS/Windows Node22/24. Exact local check and prepack:
-875 tests passed, five historical skips; 15 built CLI scenarios and
-17 recorded wire replays produced their expected outcomes. The final
-actual guided comparison below used an independently installed local
-package, not just the source checkout.
+no main merge, release, npm publish or global install. The last verified
+published ancestor of the assisted development packet is #62
+`2196b5b33a0016bae332f43e9ad1bbf61f44f53c`, tree
+`ed9996f0cf0f23cf2c2b2e8100962ef890f7c353`, with all six
+[automatic push CI jobs](https://github.com/andreglegg/forge/actions/runs/53109483269)
+green on Linux/macOS/Windows Node22/24. The assisted runtime packet is
+local commit `212166d6dadcb08ae6a0efbdcbe5eb729e1395ef` (tree
+`39ce3911e0fdd8c4d66be6ce87a881f649641ccd`); its local check and prepack
+each passed 880 tests with five historical skips. It has not been
+qualified with genuine model inference. Use the actual reviewed #62 head
+when building; the current document does not predict a future remote SHA
+or CI result.
+
+At historical guided checkpoint [PR #61](https://github.com/andreglegg/forge/pull/61),
+exact `40e5b075ebcd0d20db26ba97bd665a4f173500eb`, tree
+`52820aa6ef9c14ce9ed2ae67c3da4790f8bfcaa5`, all six
+[automatic CI jobs](https://github.com/andreglegg/forge/actions/runs/53103832823)
+and local check/prepack (875 + five historical skips) passed, including
+15 built CLI controls and 17 recorded wire replays. The actual guided
+and 7B comparisons below used that independently installed runtime, not
+the later assisted implementation.
 
 The integrated candidate adds a stronger independent persistence grader,
 local endpoint onboarding and honest health checks, mode-specific completion,
 narrow anchored recovery, durable request history, TypeScript path context,
 strict edit integrity, reviewed worklists with offline preparation, a
 native capability diagnostic, and bounded final-turn verification evidence.
-Guided short edits are explicitly experimental; **ordinary text remains
-the default**. No automatic native/guided switch, cloud fallback, approval
+Guided short edits and terminal assistance are explicitly experimental;
+**ordinary text remains the default**. No automatic native/guided/assisted switch, cloud fallback, approval
 override, model downloads, extra model turns or fabricated success.
 Worklist resume and automatic semantic plan generation remain unsupported.
 Deterministic mechanism and platform CI evidence is substantial; independent
@@ -225,13 +238,17 @@ from their verified lock; no paid model service is required.
 
 ```sh
 set -eu
+printf 'Paste the reviewed full head SHA from PR #62: '
+IFS= read -r reviewed_head
+case "$reviewed_head" in ''|*[!0-9a-f]*) exit 2;; esac
+test "${#reviewed_head}" -eq 40
 work=$(mktemp -d)
-git clone --single-branch --branch codex/forge-v03-guided-edit \
+git clone --single-branch --branch codex/forge-v03-consolidated \
   https://github.com/andreglegg/forge.git "$work/source"
 cd "$work/source"
-git checkout --detach 40e5b075ebcd0d20db26ba97bd665a4f173500eb
-test "$(git rev-parse HEAD)" = 40e5b075ebcd0d20db26ba97bd665a4f173500eb
-test "$(git rev-parse 'HEAD^{tree}')" = 52820aa6ef9c14ce9ed2ae67c3da4790f8bfcaa5
+git checkout --detach "$reviewed_head"
+test "$(git rev-parse HEAD)" = "$reviewed_head"
+git rev-parse HEAD 'HEAD^{tree}'   # record the exact source identity
 npm ci --offline --no-audit --no-fund
 npm run check
 npm run build
@@ -337,33 +354,70 @@ terminal-user clarification only between original turns, with a separate
 phase-token prompt for each edit approval. One Run/session, immutable
 original turn and monotonic wall admission budget (including pauses and
 configured checks), two notes maximum, no new mutation/check authority
-or resumed execution. The note is durably appended before dispatch of
-the next original attempt; strict transport, currentness, cancellation
+or resumed execution. The note must be successfully appended to the local journal before
+dispatch of the next original attempt (not a power-loss guarantee); strict transport, currentness, cancellation
 and context/throughput admission refuse rather than silently retry or
 drop it. See [Using Forge](../USING_FORGE.md#optional-reviewed-worklist-experimental)
 for exact setup and constraints. Journal event contract 1.4 adds an
 assisted audit event; the serve request vocabulary is unchanged.
-The mechanism has 22 actual built-CLI scripted controls using a real
-Linux pseudo-terminal or explicit non-TTY refusal. Two successful
-two-owner arms each used three generation requests, two startup
-requests, one accepted note persisted before its next request, two
-individual approvals, two checker confirmation rounds and independent
-grade0. A last-turn two-owner arm with no DONE was grade0/CLI1 with
-confirmed checks. Cancellation during a checker remained incomplete,
-even though the two source edits independently passed. Negative
+The original 22 built-CLI scripted terminal controls are retained. The
+repository-owned optional [POSIX PTY smoke](../scripts/assisted-pty-smoke.py)
+now reproduces them and adds three positive controls: no-note assisted
+and ordinary reviewed text worklist (distinct existing scoped `--yes`
+approval surface, no assisted audit) each passed the two-owner independent
+grader with two generations plus startup catalog/health, both exact edits,
+and both configured checker confirmations; a small **4096-context**
+one-owner assisted task passed with one generation plus startup, one human
+approval, two configured checks and independent grade0. Its actual
+serialized messages occupied 2,541 UTF-8 bytes; 384 output tokens and the
+512-byte safety reserve fit the conservative 4,096 bound (3,437 total).
+The two-owner correction cases used context 16,384 and actual message
+sizes 2,862 / 3,691 / 4,237 bytes. The small 4,096 example is admission
+and mechanism proof, not a claim that larger assisted tasks fit that
+window.
+
+**25 scripted controls passed**, 30 streamed generation requests and
+72 total loopback requests; neither actual model inference nor external
+service traffic. Two successful two-owner correction arms each used
+three generation requests, two startup requests, one exact user-role
+note already appended to the journal before its next request, two
+individual human approvals, two checker confirmation rounds and
+independent grade0. A last-turn two-owner arm with no DONE remained
+grade0/CLI1 with confirmed checks; cancellation during a checker also
+stayed incomplete despite independently correct source edits. Negative
 controls cover unsupported flags, non-TTY, low throughput, wrong phase
 and owner, exhausted notes, timeout, EOF, cancellation during pause,
 approval and generation, stale pause/approval, journal failure,
 rate limiting without retry, and explicit denial. Fresh-process
 show/continue checks refused worklist execution resume; a journal
 with the terminal receipt removed no longer reported success despite
-a provisional model DONE and historical green checks. No actual model
-inference, broader workflow reliability, or evidence of success on a
-real user project. Do not interpret assisted completion as autonomy.
-Retained SHA-256: PTY driver
-`8e10e9bd98dbcb586211ad78df65378da9cfc81d94fc1ad3af8913f8330fde19`,
+a provisional model DONE and historical green checks. Human approval
+counts match only requested/resolved terminal decisions, not automatic
+read decisions. The ordinary control has no assisted audit. No actual
+model trial, broader workflow reliability, or evidence of success on
+a real user project; do not interpret assisted completion as autonomy.
+
+Reproduce locally (Python 3 stdlib, Linux/POSIX PTY, not an all-platform
+CI prerequisite):
+
+```sh
+npm run build
+smoke=$(mktemp -d)
+python3 -I scripts/assisted-pty-smoke.py --out "$smoke/receipts"
+```
+
+The script creates disposable projects, homes and temporary directories,
+uses a sanitized subprocess environment, binds only a numeric loopback
+scripted endpoint, and preserves just the explicitly new receipt folder.
+No inherited provider credentials, overrides, proxies, traces or updater.
+The script also refuses disabled Python assertions before creating output.
+SHA-256 of repository-owned driver
+`c11a2b9a456ec43ef1068060df7a3c4fae17019e8259078c02b645768905b4ce`,
 aggregate receipt
-`6ec882be3d4d56980d114def9c98758d59ba57a6e809e58602984fde9f78deee`.
+`b3f4691134d180652d2854d26dea45e164c28b46624e668e6905266b120a7392`.
+The earlier scratch-only 22-case driver and aggregate remain historical
+evidence (`8e10e9bd98dbcb586211ad78df65378da9cfc81d94fc1ad3af8913f8330fde19`
+and `6ec882be3d4d56980d114def9c98758d59ba57a6e809e58602984fde9f78deee`).
 
 ## Product outcome
 
