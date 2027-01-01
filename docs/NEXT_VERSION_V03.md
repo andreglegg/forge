@@ -309,6 +309,23 @@ Actual arm receipt identities (streaming response bodies are actual SSE bytes):
 - **default**: grade-results.json `5d9e368da1343da328279605a53bd150564fd3392e45126b7d3754160b078111`; response-2.raw `bbd460e1dd93e58c66478b365ad32ad9d8c412d1b2be1f37847103b7ab002362`; response-3.raw `407ee0c2cb81b2f15eb544b4f57477ebbe817c47d9311c60ced828ddf21dee4b`; response-4.raw `8761a73cc2ac24fbf567d01346dbdb68175e464f8ef44826027e5ea79a8631a8`; response-5.raw `de80b4a49eba33b91a72088beea8b8e0f762bb55d8d2a8afd282485d9624b702`; journal `53570d6dbbfe37a2cf918945a09322f3383d0f4a149be23b43139b269e6ab9ea`; trace `9f1ff852f5484ea093b99a76d719c42bf315a98ea766de085c41894cb577f84b`; summary.json `0dc907b41cb8228fe35135b9d0f1ddf5ee7c50444eaa79add21ecfc75d4f63ca`; wire.jsonl `bfddd8c7d3ae84124d95867c6591c5fe381100218a34a5e5aa5b38447514de4a`.
 - **worklist**: grade-results.json `1353e69acff15171ae1806b098716a586276d3f6a7ccec88dfa28132c3b6fcb0`; response-2.raw `1d4ae8d2e2a219d94cdcf6acea036bad27913c6fccedadabbd1c3054dc0e914a`; response-3.raw `e5a621c986930b2b04fb8819d5a432c5bea75ae22cd26ff1bd10c637560d3c52`; response-4.raw `54fb42a5ae3b69a349af9ec2dac8a1f79b0e2ae1e6c5eb9c6842668ce93e3ee2`; response-5.raw `4c76eafc0c6304a81476499bbe8034dc5c4a184051c39c6530d68be3b1bd17c2`; journal `415be6e196addce479c9f2297c7b7bc6c3a6c269d2324506a460401be1064f99`; trace `ff078dd8d2e0f9b4ad81f7ca28f6e4ba932063b6a37911193b35d7faffd20138`; summary.json `17da8b279b580785a37d4552f056a09e97bd41e4cdf108cdf5e8fdaa11768471`; wire.jsonl `a1194b39f37a7a50238892f7b7ae08c713bb2b21998cda8810ad6d3afff908e9`.
 
+### Bounded terminal check for reviewed worklists (offline mechanism)
+
+Proposal SHA-256 `735ca7527d3a68aada33d2f823ad1979041bc2412aa10494c3feae23c28f9de2`.
+The actual preceding pair demonstrated the code-level gap, not a completed
+run. This limited follow-up can invoke the same existing configured gate once
+at natural turn exhaustion, only after a successful final-turn reviewed owner
+edit with all owners edited according to current recorded revisions. An
+earlier failed/denied action, completion/reopen, stall, gate attempt,
+cancellation, missing scope or stale state refuses eligibility. The same
+commands, adapters, backend and two pass confirmations apply; a combined
+300-second total deadline and original cancellation bound the added verification
+time. No extra generation, inferred mutation, approval or retry. Report
+checked status only after exact successful current evidence; keep incomplete
+Forge exit 1 and model completion false. Ordinary explicit DONE and default
+runs are unchanged. No real-model rerun, broad improvement or whole-task
+qualification claim.
+
 ## No-paid-compute development and evaluation
 
 1. Dot Cloud checkout only: `npm ci`, `npm run check`, `npm run build`, `npm pack --dry-run`, `node bin/forge replay bench/traces/`. No model keys required. All deterministic tests run before promotion, including negative controls.

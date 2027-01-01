@@ -279,6 +279,20 @@ auto-update or authorize execution. The `run` command remains separate and
 revalidates everything. Preview is structural evidence only; inspect the actual
 configured checks and source ownership to make sure they fit the task.
 
+If every reviewed owner is actually edited by the final original model turn,
+with no earlier action failure, denial, completion or verification attempt,
+Forge can run the existing configured completion checks once (including the
+normal second confirmation of a pass). This is only for an explicitly reviewed
+worklist; it does not add any model turns, provider requests or new commands.
+The terminal check has a separate total deadline of 300 seconds and may add
+verification time after the last model turn; an external timeout or
+cancellation can stop it sooner. A passing current receipt marks steps
+checked and reports terminalCheck in JSON, but the model did not report
+completion: exit 1, ok:false and state.done:false remain. The checks prove
+only what the configured commands inspect. Incomplete, failed, cancelled or
+stale evidence never marks steps checked. Historical show is not current proof,
+and worklist execution still cannot resume.
+
 If you prefer to write the execution manifest manually, the format below is
 schematic: replace each `SHA256` with the exact 64-digit lowercase SHA-256 of
 the named file's bytes (e.g. `shasum -a 256 <file>` on macOS), and hash the exact

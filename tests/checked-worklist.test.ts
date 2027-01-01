@@ -11,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { CheckedWorklist } from "../src/checked-worklist.js";
 import { main } from "../src/cli.js";
 import { TextCodec } from "../src/codecs.js";
@@ -336,6 +336,232 @@ describe("effective profile worklist budget", () => {
       expect(() => independent(root)).not.toThrow();
     }));
 });
+const fixCallerNoDone = fixCaller.replace("\nDONE updated both", "");
+function withCheckLog(root: string, extra = "") {
+  const m = manifest();
+  const instrument = (check: string, name: string) =>
+    `import {appendFileSync} from 'node:fs'; appendFileSync('check-order.log', '${name}\\n');\n${check}`;
+  const first = instrument(check1, "first") + extra;
+  const second = instrument(check2, "second");
+  put(root, "check1.mjs", first);
+  put(root, "check2.mjs", second);
+  m.protected[0]!.revision = revisionOfContent(first);
+  m.protected[1]!.revision = revisionOfContent(second);
+  put(root, "reviewed.json", JSON.stringify(m));
+}
+
+describe("terminal configured worklist check, never model completion", () => {
+  test("last owner edit without DONE invokes one existing gate with two confirmations", async () =>
+    fixture(async (root) => {
+      expect(() => independent(root)).toThrow();
+      withCheckLog(root);
+      const result = await scripted(
+        root,
+        (turn) => (turn === 1 ? fixHelper : fixCallerNoDone),
+        ["--yes"],
+        2,
+      );
+      expect(result.turns).toBe(2);
+      expect(result.requests).toBe(4);
+      expect(result.code).toBe(1);
+      const final = result.envelopes.at(-1).result;
+      expect(final.ok).toBe(false);
+      expect(final.state).toMatchObject({ done: false, ok: false, summary: "" });
+      expect(final.worklist.terminalCheck).toEqual({
+        trigger: "turn-budget-exhausted",
+        status: "passed",
+        modelCompleted: false,
+        confirmed: true,
+      });
+      expect(final.worklist.steps.map((step: { status: string }) => step.status)).toEqual([
+        "checked",
+        "checked",
+      ]);
+      expect(final.worklist.current).toBe(true);
+      expect(result.envelopes.filter((e) => e.event?.type === "verification.started")).toHaveLength(
+        1,
+      );
+      expect(
+        result.envelopes.filter((e) => e.event?.type === "verification.finished"),
+      ).toHaveLength(1);
+      expect(result.envelopes.some((e) => e.event?.type === "run.finished")).toBe(false);
+      expect(get(root, "check-order.log")).toBe("first\nsecond\nfirst\nsecond\n");
+      expect(() => independent(root)).not.toThrow();
+      expect(get(root, "forge.json")).toBe(config);
+      const shown: string[] = [];
+      expect(
+        await main(["show", final.session, "--repo", root], {
+          out: (line) => shown.push(line),
+          err: () => {},
+        }),
+      ).toBe(1);
+      expect(shown.join(" ")).toContain("Historical worklist receipt");
+      expect(
+        await main(["resume", final.session, "--repo", root], { out: () => {}, err: () => {} }),
+      ).toBe(2);
+    }));
+
+  test.each([
+    "partial",
+    "denied",
+    "failed-then-correct",
+    "reopened-then-correct",
+    "prior-gate",
+    "last-read",
+    "revert",
+    "external",
+    "external-owner",
+    "external-config",
+    "external-manifest",
+    "guarded-batch",
+  ])("%s never adds a terminal gate", async (kind) =>
+    fixture(async (root) => {
+      const replies: Record<string, string[]> = {
+        partial: [fixHelper],
+        denied: [fixHelper, fixCallerNoDone],
+        "failed-then-correct": [edit(helper, "not present", "wrong"), fixHelper, fixCallerNoDone],
+        "reopened-then-correct": [`${fixHelper}\nDONE only first`, fixCallerNoDone],
+        "prior-gate": [
+          fixHelper,
+          edit(
+            caller,
+            "export const total = 10 - discount;",
+            "export const total = 13 - discount;",
+            "wrong",
+          ),
+          edit(
+            caller,
+            "export const total = 13 - discount;",
+            "export const total = 12 - discount;",
+          ),
+        ],
+        "last-read": [fixHelper, fixCallerNoDone, `READ ${helper}`],
+        revert: [
+          fixHelper,
+          fixCallerNoDone,
+          edit(helper, "export const discount = 3;", "export const discount = 2;"),
+        ],
+        external: [fixHelper, fixCallerNoDone],
+        "external-owner": [fixHelper, fixCallerNoDone],
+        "external-config": [fixHelper, fixCallerNoDone],
+        "external-manifest": [fixHelper, fixCallerNoDone],
+        "guarded-batch": [fixHelper, `${fixCallerNoDone}\nRUN node -e process.exit(0)`],
+      };
+      const script = replies[kind]!;
+      const result = await scripted(
+        root,
+        (turn) => {
+          if (kind === "external" && turn === 2) put(root, "check2.mjs", check2 + "// external");
+          if (kind === "external-owner" && turn === 2) put(root, helper, helperBefore);
+          if (kind === "external-config" && turn === 2) put(root, "forge.json", config + " ");
+          if (kind === "external-manifest" && turn === 2)
+            put(root, "reviewed.json", JSON.stringify(manifest()) + " ");
+          return script[turn - 1]!;
+        },
+        kind === "denied" ? [] : ["--yes"],
+        script.length,
+      );
+      expect(result.code).toBe(1);
+      expect(result.envelopes.at(-1).result.worklist.terminalCheck).toBeUndefined();
+      expect(result.envelopes.filter((e) => e.event?.type === "verification.started")).toHaveLength(
+        kind === "prior-gate" ? 1 : 0,
+      );
+      expect(
+        result.envelopes
+          .at(-1)
+          .result.worklist.steps.every((step: { status: string }) => step.status !== "checked"),
+      ).toBe(true);
+    }),
+  );
+
+  test("already aborted terminal deadline starts no verifier and leaves no checked state", async () =>
+    fixture(async (root) => {
+      const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+      const spy = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => (ms === 300_000 ? AbortSignal.abort() : originalTimeout(ms)));
+      try {
+        const result = await scripted(
+          root,
+          (turn) => (turn === 1 ? fixHelper : fixCallerNoDone),
+          ["--yes"],
+          2,
+        );
+        const final = result.envelopes.at(-1).result;
+        expect(result.code).toBe(1);
+        expect(result.turns).toBe(2);
+        expect(result.requests).toBe(4);
+        expect(
+          result.envelopes.filter((e) => e.event?.type === "verification.started"),
+        ).toHaveLength(0);
+        expect(final.worklist.terminalCheck).toMatchObject({
+          status: "cancelled",
+          confirmed: false,
+          modelCompleted: false,
+        });
+        expect(
+          final.worklist.steps.every((step: { status: string }) => step.status !== "checked"),
+        ).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
+    }));
+
+  test.each(["failed", "flaky", "mutating", "cancelled"])(
+    "one terminal invocation with %s evidence never claims checked",
+    async (kind) =>
+      fixture(async (root) => {
+        let extra = "";
+        if (kind === "flaky")
+          extra =
+            "if ((await import('node:fs')).readFileSync('check-order.log','utf8').split('first').length > 2) process.exit(1);";
+        if (kind === "mutating")
+          extra =
+            "(await import('node:fs')).appendFileSync('check2.mjs','// changed by verifier\\n');";
+        if (kind === "cancelled") extra = "await new Promise(resolve=>setTimeout(resolve,10000));";
+        withCheckLog(root, extra);
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const spy = vi
+          .spyOn(AbortSignal, "timeout")
+          .mockImplementation((ms) => timeout(kind === "cancelled" && ms === 300_000 ? 50 : ms));
+        try {
+          const finalEdit =
+            kind === "failed"
+              ? edit(
+                  caller,
+                  "export const total = 10 - discount;",
+                  "export const total = 13 - discount;",
+                )
+              : fixCallerNoDone;
+          const result = await scripted(
+            root,
+            (turn) => (turn === 1 ? fixHelper : finalEdit),
+            ["--yes"],
+            2,
+          );
+          const final = result.envelopes.at(-1).result;
+          expect(result.code).toBe(1);
+          expect(result.turns).toBe(2);
+          expect(result.requests).toBe(4);
+          expect(final.state).toMatchObject({ done: false, ok: false });
+          expect(
+            result.envelopes.filter((e) => e.event?.type === "verification.started"),
+          ).toHaveLength(1);
+          expect(final.worklist.terminalCheck).toMatchObject({
+            confirmed: false,
+            modelCompleted: false,
+            status: kind === "mutating" ? "stale" : kind === "cancelled" ? "cancelled" : "failed",
+          });
+          expect(
+            final.worklist.steps.every((step: { status: string }) => step.status !== "checked"),
+          ).toBe(true);
+        } finally {
+          spy.mockRestore();
+        }
+      }),
+  );
+});
+
 describe("real headless Run checked worklist", () => {
   test("two approved exact owner edits, two configured independent checks confirmed, one original budget", async () =>
     fixture(async (root) => {
