@@ -22,7 +22,7 @@ This table describes the executable TypeScript product in `src/`.
 | Benchmark and Polyglot adapters | Shipped | Reproducible identities, resume, comparisons, infrastructure classification. |
 | npm package | Alpha | Package metadata, cross-platform CI, reviewed version PRs, GitHub Releases, trusted OIDC npm publication, and provenance are live. |
 | Global npm self-update | Shipped | Proven global npm installs check at most every 12 hours and install an exact newer compatible stable version before loading the CLI. `forge update` forces a check; `FORGE_AUTO_UPDATE=0` opts out. Source, local, npx, CI, offline, and failed-update paths never become startup blockers. |
-| Doctor/init/config commands | Shipped | Strict `forge.json` validation, idempotent initialization, resolved config output, verifier detection, and live provider/model diagnostics. |
+| Doctor/init/config commands | Shipped | Strict `forge.json` validation, offline explicit endpoint/model/key-env-name initialization without overwrite, resolved config output, verifier detection, catalogue-only or completion diagnostics, advertised model/context, and fail-closed malformed completion. |
 | Named model profiles | Shipped | Project profiles carry endpoint, model, context/output budgets, temperature, native protocol, and turn budget; explicit CLI/environment values override them. `forge doctor` advisorily reports which configured profile best fits what the endpoint advertises; adoption stays an explicit user action. |
 | Read-only/plan permission modes | Shipped | Enforced by the Run actor before preview, approval, or execution; `--yes` cannot bypass them. |
 | Stream-JSON event protocol | Shipped | `--stream-json` emits durable Run events as JSONL followed by one result record. |

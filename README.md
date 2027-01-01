@@ -20,10 +20,16 @@ Forge requires Node.js 22.12 or newer. From npm:
 ```sh
 npm install --global @aglegg/forge-harness
 cd /path/to/your/project
+# Start your local model server first; the example is Ollama
+forge init --url http://127.0.0.1:11434/v1
 forge doctor
-forge init
 forge
 ```
+
+`init` saves only your explicit endpoint/model/environment-variable name plus
+detected verifier; it never connects or overwrites an existing file. For a
+catalogue-only check (no generation), use `forge doctor --catalog-only`. For
+other local servers, pass their OpenAI-compatible `/v1` endpoint.
 
 From this repository:
 

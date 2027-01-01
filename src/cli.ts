@@ -176,6 +176,8 @@ const USAGE = [
   "Quick start:",
   "  forge doctor             check project, provider, model, and verifier",
   "  forge init               save detected project settings to forge.json",
+  "  forge init --url <base> [--model <id>]  save an explicit model endpoint (offline)",
+  "  forge doctor --catalog-only  check model discovery without generation",
   "  forge                    start interactive chat in the current directory",
   "",
   "Commands:",
@@ -1055,6 +1057,10 @@ export async function main(
     return 0;
   }
 
+  if (options["catalog-only"] !== undefined && command !== "doctor") {
+    io.err("--catalog-only is supported only by forge doctor");
+    return 2;
+  }
   // serve is stream-json by construction: its whole surface is the envelope
   // stream, so the flag is implied rather than required.
   if (command === "serve") options["stream-json"] = true;
@@ -1201,7 +1207,16 @@ export async function main(
 
   if (command === "init") {
     try {
-      const initialized = initializeProject(root);
+      for (const option of ["url", "model", "api-key-env"]) {
+        if (options[option] === true) throw new Error(`--${option} needs a value`);
+      }
+      const initialized = initializeProject(root, {
+        ...(typeof options["url"] === "string" ? { url: options["url"] } : {}),
+        ...(typeof options["model"] === "string" ? { model: options["model"] } : {}),
+        ...(typeof options["api-key-env"] === "string"
+          ? { apiKeyEnv: options["api-key-env"] }
+          : {}),
+      });
       const result = {
         created: initialized.created,
         file: path.relative(root, initialized.file) || "forge.json",
@@ -1214,6 +1229,8 @@ export async function main(
             ? `Created ${result.file}. Review and commit it with your project.`
             : `${result.file} already exists and was left unchanged.`,
         );
+        if (initialized.config.url !== undefined) io.out(`provider: ${initialized.config.url}`);
+        if (initialized.config.model !== undefined) io.out(`model: ${initialized.config.model}`);
         const commands = initialized.config.verify ?? [];
         if (commands.length > 0)
           io.out(`verify: ${commands.map((item) => item.join(" ")).join(", ")}`);
@@ -1286,7 +1303,11 @@ export async function main(
 
   if (command === "doctor") {
     const verification = project.verify ?? detectCommands(root);
-    const provider = await probeProvider(config, { completion: true });
+    if (typeof options["catalog-only"] === "string") {
+      io.err("--catalog-only takes no value");
+      return 2;
+    }
+    const provider = await probeProvider(config, { completion: options["catalog-only"] !== true });
     // Advisory cross-check of profiles against what the probe advertised.
     // Never applied automatically, never written to disk, and never placed in
     // model context; computed only when the endpoint named any models at all.
@@ -1307,7 +1328,7 @@ export async function main(
     const nextSteps: string[] = [];
     if (projectResult.source === null) {
       nextSteps.push(
-        "Run `forge init` to create forge.json from the project settings Forge detected.",
+        "Run `forge init` to create forge.json; use --url and optionally --model to save your chosen endpoint explicitly.",
       );
     }
     if (verification.length === 0) {
@@ -1320,12 +1341,24 @@ export async function main(
         nextSteps.push(
           `Retry with --profile ${recommendation.recommended}, or set "profile" in forge.json.`,
         );
+      } else if (
+        provider.models.length > 0 &&
+        config.model &&
+        !provider.models.includes(config.model)
+      ) {
+        nextSteps.push(
+          "Choose an advertised model with --model <id>, or adjust your configured model/profile; no model was silently selected.",
+        );
       } else {
         nextSteps.push(
           `Start or fix the OpenAI-compatible model server at ${config.baseUrl}, or rerun with --url <base-url>.`,
         );
       }
     }
+    if (provider.ok && options["catalog-only"] === true)
+      nextSteps.push(
+        "Catalog reachable; run forge doctor without --catalog-only before coding to check generation.",
+      );
     const result = {
       ok: provider.ok,
       version: FORGE_VERSION,
@@ -1354,9 +1387,19 @@ export async function main(
           : `✓ verifier ${verification.map((item) => item.join(" ")).join(", ")}`,
       );
       if (provider.ok) {
-        io.out(`✓ provider ${config.baseUrl} · ${provider.selectedModel}`);
+        io.out(
+          `✓ provider ${config.baseUrl} · ${provider.selectedModel} · ${provider.completionChecked ? "completion checked" : "catalog only (generation not checked)"}`,
+        );
       } else {
         io.err(`✗ provider ${config.baseUrl}: ${provider.error ?? "unhealthy"}`);
+      }
+      if (provider.models.length > 0) {
+        io.out(
+          `  models: ${provider.models.slice(0, 10).join(", ")}${provider.models.length > 10 ? ` (+${provider.models.length - 10} more; --json lists all)` : ""}`,
+        );
+      }
+      if (provider.selectedModel !== null && provider.models.includes(provider.selectedModel)) {
+        io.out(`  advertised context: ${provider.contextWindow ?? "unknown"}`);
       }
       if (selectedProfile.name !== null && !recommendation.selectedFits) {
         const mismatch = recommendation.mismatches.find(

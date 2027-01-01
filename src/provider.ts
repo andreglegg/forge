@@ -50,7 +50,11 @@ export async function discoverModel(
   fetchLike: FetchLike = globalThis.fetch,
 ): Promise<string | null> {
   try {
+    const headers: Record<string, string> = {};
+    const key = process.env[config.apiKeyEnv] ?? "";
+    if (key) headers["authorization"] = `Bearer ${key}`;
     const response = await fetchLike(`${config.baseUrl}/models`, {
+      headers,
       signal: AbortSignal.timeout(3000),
     });
     if (!response.ok) return null;
@@ -189,6 +193,39 @@ export async function probeProvider(
         error: `HTTP ${completion.status} from ${config.baseUrl}: ${clip(await completion.text())}`,
       };
     }
+    // HTTP 200 alone is not a completion. Some local proxies return a health
+    // page or error object with 200; preserve catalogue evidence while failing.
+    let validCompletion = false;
+    try {
+      const payload = (await completion.json()) as {
+        choices?: Array<{
+          message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown };
+        }>;
+        error?: unknown;
+      };
+      validCompletion =
+        !payload.error &&
+        Array.isArray(payload.choices) &&
+        payload.choices.some((choice) => {
+          const message = choice?.message;
+          return [message?.content, message?.reasoning_content, message?.reasoning].some(
+            (value) => typeof value === "string" && value.trim().length > 0,
+          );
+        });
+    } catch {
+      /* malformed JSON response */
+    }
+    if (!validCompletion)
+      return {
+        ok: false,
+        status: completion.status,
+        models,
+        selectedModel,
+        completionChecked: true,
+        contextWindow,
+        error:
+          "endpoint returned HTTP 200 without a usable completion; check server runtime and model",
+      };
     return {
       ok: true,
       status: completion.status,
