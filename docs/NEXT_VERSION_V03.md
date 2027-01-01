@@ -270,6 +270,45 @@ Actual arm receipt identities (streaming response bodies are the actual SSE byte
 - **text**: summary.json `65812f6eb50f81c6000c8fef9be9e02335b688f6805b066bf0794091b42c7556`; wire.jsonl `e32f86a0dc9d8c6785406c737d41bce75ac89d01cf96fe2f1a3b64deb0a584f3`; response-2.raw `eb0fbbf8673a6cae564945f08bda02c53ae5a133685b466da0eb177452c239d4`; response-3.raw `722b78e9bcc695aaa12ea463b16854c3958258ab6862b7e5414177682cce3219`; response-4.raw `45a4aa83de1cef149a013cd0d443e9ab1dcdbbdca06343b135968bd7bb59e82d`; response-5.raw `ac0f8d8907105500a48e7537eaceb2dc5a5a04c84087d5c05ca5a5565411bcc4`; journal `7d4ac60f5a8287d3348156630fdc8b2069adabcd57f281c69413f933dd89272b`; trace `f8788f4f4f2fd81583788f60bd055be195d0a845e6b66068f7dad814a3c84c08`.
 - **native**: summary.json `267febe23165491ba4cf84e000240819857b28a5e822b49dabc71583e9145992`; wire.jsonl `e2109403c4fe19264f79fb6a568897dfaa0c5e5d7e21b401fe0f04e68f02bd97`; response-2.raw `e9b33793830a6414230ad67cb6a2f573ecc47d56304751c4a59cb48351e32f1e`; response-3.raw `591ce8deaf41dc8fc2d3f12465f38397cde629c8f284a3b89acfb42a022136ad`; response-4.raw `8b47bd9d0d3ecfe30620615c0825b6cad824622fd7a3d302e3693862145dbf68`; response-5.raw `aa9eb85480c734dc2eb06f86a0f5d487ef4bb8f0046edfb781f33a1c729a7ef5`; journal `f3a2fb6d331988cfb903289f37a24997c55ffb861670e9a8a21a398b70218b5c`; trace `d2656e9133f67e17f3c90cd861a3894afe9f0b5081876aa3f06c4f4869565cbd`.
 
+### Independent Ministral checked-worklist follow-through pair
+
+This final narrow comparison used the exact installed #54 package, same pinned Ministral model/runtime/template and practical text profile above, not another code change or parser experiment. One new independently frozen wayfinding-sign task, four turns, 256 output cap, 4096 context, temperature 0, seed 42, one CPU/batch thread, GPU layers 0, parallel one, 6.5 GiB prelaunch available-memory threshold, 1.5 GiB floor and 240 s wall per arm. Both text arms received identical explicit owner and existing configured check-index hints: `src/directions.js` must return E for east while preserving other directions and unknown behavior; `src/sign.js` must append the supplied direction's shared abbreviation to the exact original label instead of a hardcoded direction. Preserve exports, dependency and protected tests/config. Only the candidate received the opt-in reviewed worklist, prepared and validated by the installed offline CLI with a four-turn budget. One default and one worklist actual attempt, in that order, no retry or paid compute.
+
+The frozen finite safe after-images, unchanged checks, external grade and constrained filesystem/command/approval guards were independently checked with 35 fixture controls including original, partial, hardcode and tamper negatives. Offline manifest preparation initially refused a preflight input; the correction, repeated byte-identical prepare output, explicit validate, both guard proofs and both scripted comparison proofs were retained and pinned before actual inference. The scripted proof showed default reopen after a failing verifier, worklist reopen while an owner was pending, and both modes could produce correct verified results within the same budget. That controlled mechanism proof is separate from the actual model outcomes. The finite guard can reject valid solutions outside its predeclared after-images and is not a general untrusted-code sandbox.
+
+| Text arm | Observed owner changes | External grade | Forge terminal result / configured verification | Elapsed | Minimum available KiB |
+| --- | --- | --- | --- | ---: | ---: |
+| Default | 0; 4 turns / 6 actions | FAIL (1) | Exit 1, `ok:false`, uncompleted | 185.954 s | 5,573,188 |
+| Checked worklist | 2 approved correct edits; 4 turns / 4 actions | PASS (0) | Exit 1, `ok:false`, `done:false`; both steps edited / awaiting check; configured verification not run | 152.362 s | 5,569,892 |
+
+Candidate exact after-images: directions `0050663aa4e2bb347507bb3c020bfdd512d5f734fa70303e298d01a51948e1aa`, sign `3fb9c4f89570ce609a96ebc991c822ede27bdd7673054108fbd9f125475308c3`. Independent grade passed both actual changes. The original four-turn budget expired after the final edit before a model DONE; no configured Forge verifier invocation, both checked-worklist steps still awaited checks. Neither arm returned success. There was no premature DONE in the actual worklist arm, so it does not demonstrate the pending-owner reopen path exercised by the scripted proof. Protected inputs unchanged, no watchdog, both servers exit 0. This is evidence of code-level follow-through in one bounded held-out case, **not** a fully verified Forge task, general success-rate improvement, model ranking, or proof of automatic semantic planning. No automatic budget extension or retry; current worklist resume remains unsupported.
+
+The next narrowly scoped question is whether the optional checked-worklist mode can safely finish its already-configured verification once when every reviewed owner has an actual current recorded edit at natural turn exhaustion. Verification must retain existing checks, confirmation, exact state and budget boundaries, no extra model call, no inferred success. Keep model completion and checked evidence distinct and preserve conservative incomplete exit until a separately reviewed contract exists. This is a design hypothesis only, not implemented here.
+
+Frozen SHA-256: spec `c5e72862b05464f1a53136b3413f6a726254e7c4d1d502420040a5307ee13815`, aggregate actual receipt `e86100b92c5e5f9ea98fc67c8b36f1e4abd925a9b1e2ddca3297142b8364bf9c`. The document checkpoint independently matched all 121 actual evidence-file hashes and 172 frozen control hashes. Key frozen controls:
+
+- `fixtures.json`: `0f473b1ff4c1143169d7219873e8eab3860d668fab5f208dc2b61eb96bf57ed9`
+- `freeze.py`: `f181e722c64932f463de80e2dfaa219d6f0b6c01d8e8c4097bc127b2560dd8be`
+- `grade.py`: `fb28b4346111d93067deb9de94dc63d8c7269ce9a12e233fb6c259a0b8eb5a24`
+- `grade-sign.mjs`: `08bb5fbd97d5340805c4d5aed96035654e6b979a3781666e98e71644471817d6`
+- `controls.py`: `41cf37159b18b6f36d6fa731da8c497beaa954ac9af023d2c90ae0b05471064e`
+- `controls/receipt.json`: `239440150f7d0a7c6a599487aee124fd2f99e1543b04dae8aa3d6944ed8fa846`
+- `guard.mjs`: `cdc4a7a5b6444cba42b227dc80389d64ce61655c4cec1051e1689380690de365`
+- `launch.sh`: `8a2daa27f386b18bf539358ec66b820f0fcdbff179b672bf460f7cbcf6d87400`
+- `guard-proof.mjs`: `917a58f06168631feb9f2ef65b0c59863c5a878bdcd221971c35d066dd7d7a33`
+- `guard-B/proof.log`: `fc3a74c00fc5598c55a9b8d354daac91a34b30238ae57dd03c4bc3eb1a7dc290`
+- `guard-C/proof.log`: `7c60dce79dc8d8e9b1f51a968b348c811cf5307f9cdff5b9b1ebb8637fb5d34a`
+- `pair.py`: `874374050e7faab61ad2a5665dc265061a4fe5dc6a9cbf4522ec07efcb1e0996`
+- `reviewed.json`: `c9615a264e1e30de9ab01ff35188e04d70c977669ccece785b65078510773c6c`
+- `reviewed-repeat.json`: `c9615a264e1e30de9ab01ff35188e04d70c977669ccece785b65078510773c6c`
+- `validate-4.json`: `6ac08d559e968f8d76df4a8d283d8b719b3e5dcdff49207474b1782a31244fb8`
+- `comparison-proof.json`: `cc21996563ff6ef4b30f32293e82a8f18431c32b0e0014b145ca4973fe58c1be`
+
+Actual arm receipt identities (streaming response bodies are actual SSE bytes):
+
+- **default**: grade-results.json `5d9e368da1343da328279605a53bd150564fd3392e45126b7d3754160b078111`; response-2.raw `bbd460e1dd93e58c66478b365ad32ad9d8c412d1b2be1f37847103b7ab002362`; response-3.raw `407ee0c2cb81b2f15eb544b4f57477ebbe817c47d9311c60ced828ddf21dee4b`; response-4.raw `8761a73cc2ac24fbf567d01346dbdb68175e464f8ef44826027e5ea79a8631a8`; response-5.raw `de80b4a49eba33b91a72088beea8b8e0f762bb55d8d2a8afd282485d9624b702`; journal `53570d6dbbfe37a2cf918945a09322f3383d0f4a149be23b43139b269e6ab9ea`; trace `9f1ff852f5484ea093b99a76d719c42bf315a98ea766de085c41894cb577f84b`; summary.json `0dc907b41cb8228fe35135b9d0f1ddf5ee7c50444eaa79add21ecfc75d4f63ca`; wire.jsonl `bfddd8c7d3ae84124d95867c6591c5fe381100218a34a5e5aa5b38447514de4a`.
+- **worklist**: grade-results.json `1353e69acff15171ae1806b098716a586276d3f6a7ccec88dfa28132c3b6fcb0`; response-2.raw `1d4ae8d2e2a219d94cdcf6acea036bad27913c6fccedadabbd1c3054dc0e914a`; response-3.raw `e5a621c986930b2b04fb8819d5a432c5bea75ae22cd26ff1bd10c637560d3c52`; response-4.raw `54fb42a5ae3b69a349af9ec2dac8a1f79b0e2ae1e6c5eb9c6842668ce93e3ee2`; response-5.raw `4c76eafc0c6304a81476499bbe8034dc5c4a184051c39c6530d68be3b1bd17c2`; journal `415be6e196addce479c9f2297c7b7bc6c3a6c269d2324506a460401be1064f99`; trace `ff078dd8d2e0f9b4ad81f7ca28f6e4ba932063b6a37911193b35d7faffd20138`; summary.json `17da8b279b580785a37d4552f056a09e97bd41e4cdf108cdf5e8fdaa11768471`; wire.jsonl `a1194b39f37a7a50238892f7b7ae08c713bb2b21998cda8810ad6d3afff908e9`.
+
 ## No-paid-compute development and evaluation
 
 1. Dot Cloud checkout only: `npm ci`, `npm run check`, `npm run build`, `npm pack --dry-run`, `node bin/forge replay bench/traces/`. No model keys required. All deterministic tests run before promotion, including negative controls.
