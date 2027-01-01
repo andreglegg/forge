@@ -150,6 +150,13 @@ function hiddenSecret(relative: string): boolean {
   );
 }
 
+/** Exact lexical visibility used when proposing a new indexed file. */
+export function repositoryPathVisible(candidate: string): boolean {
+  return (
+    candidate !== "." && normalizedRelative(candidate) === candidate && !hiddenSecret(candidate)
+  );
+}
+
 function assertVisiblePath(
   root: string,
   candidate: string,

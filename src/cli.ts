@@ -41,7 +41,7 @@ import {
   runSuite,
   runTrials,
 } from "./bench.js";
-import { CheckedWorklist } from "./checked-worklist.js";
+import { CheckedWorklist, worklistTurnBudget } from "./checked-worklist.js";
 import { NativeCodec, TextCodec } from "./codecs.js";
 import { compactTranscript, compactTranscriptReported } from "./compaction.js";
 import {
@@ -147,6 +147,7 @@ import { newSessionId, recordedVerification, SessionStore, sessionRecovery } fro
 import { summarize, TurnMeter, type TurnUsage } from "./usage.js";
 import { detectCommands, formatForModel, type VerificationReport, verify } from "./verify.js";
 import { FORGE_VERSION } from "./version.js";
+import { worklistPreviewCommand } from "./worklist-preview.js";
 import {
   type EntryType,
   resolveInside,
@@ -179,6 +180,8 @@ const USAGE = [
   "  forge run <task>         one shot, exits 0 on success",
   "  forge run <task> --worklist <json>  opt-in reviewed existing-file scope; no resume",
   "  forge plan <task>        inspect and produce a plan without effects",
+  "  forge worklist prepare <task> --draft <json> [--out <root.json>]  offline manifest preview",
+  "  forge worklist validate <task> --manifest <json>  offline review; never execute",
   "  forge serve              serve runs over stdio: NDJSON requests in, envelopes out",
   "  forge continue [id]      reopen interactive chat with retained history",
   "  forge resume [id]        alias for continue",
@@ -1070,6 +1073,8 @@ export async function main(
     return 0;
   }
 
+  if (command === "worklist") return worklistPreviewCommand(argv, rest, options, io);
+
   if (options["catalog-only"] !== undefined && command !== "doctor") {
     io.err("--catalog-only is supported only by forge doctor");
     return 2;
@@ -1281,17 +1286,12 @@ export async function main(
   let checkedWorklist: CheckedWorklist | undefined;
   if (typeof requestedWorklist === "string") {
     try {
-      const raw = options["max-turns"] ?? "12";
-      if (typeof raw !== "string" || !/^(?:[1-9]|1[0-9]|2[0-4])$/.test(raw))
-        throw new Error(
-          "Worklist effective --max-turns must be an integer from 1 to 24 (CLI overrides profile).",
-        );
       checkedWorklist = CheckedWorklist.load(
         workspace,
         requestedWorklist,
         rest.join(" ").trim(),
         project,
-        Number(raw),
+        worklistTurnBudget(options["max-turns"]),
       );
     } catch (error) {
       io.err(error instanceof Error ? error.message : String(error));

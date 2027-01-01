@@ -224,12 +224,51 @@ option). Ordinary `forge run` is unchanged.
 
 The repository must already have an indexed `forge.json` with explicit `verify`
 commands and the existing checker files. `reviewed.json` must be a direct,
-indexed repository-relative JSON file. Create it yourself and review it before
-execution; automatic plan generation and execution resume are not implemented.
-The format below is schematic: replace each `SHA256` with the exact 64-digit
-lowercase SHA-256 of the named file's bytes (e.g. `shasum -a 256 <file>` on macOS)
-and hash the exact UTF-8 task text (without a trailing newline). Verify indexes
-are zero-based positions in the existing `forge.json` verify array, not commands.
+indexed repository-relative JSON file. Automatic semantic plan generation and
+execution resume are not implemented, but there is no need to hash files by hand.
+Create a short ownership draft (you or a separate model can help write the draft;
+review it yourself). For example, save `worklist-draft.json`:
+
+```json
+{
+  "version": 1,
+  "protected": ["check.mjs"],
+  "steps": [
+    { "id": "normalization", "goal": "Normalize input", "owners": ["src/normalize.js"], "checks": [0] },
+    { "id": "caller", "goal": "Update the caller", "owners": ["src/caller.js"], "checks": [1] }
+  ]
+}
+```
+
+Then prepare the exact existing v1 manifest and validate it offline:
+
+```sh
+forge worklist prepare "your exact task" --draft worklist-draft.json --out reviewed.json
+forge worklist validate "your exact task" --manifest reviewed.json
+# Only after reviewing the ownership and actual configured checks:
+forge run "your exact task" --worklist reviewed.json --max-turns 12
+```
+
+Preparation without `--out` prints deterministic JSON to stdout and creates
+nothing, including on non-Git projects. The optional create-only output supports
+new root-level JSON filenames in Git-indexed repositories, refuses existing or
+ignored destinations (including case aliases/links), never creates directories,
+and validates the saved bytes again. If the repository changes during creation,
+the new file may remain invalid; inspect it instead of running it. You can save
+a stdout preview yourself and use `validate` against an indexed file.
+
+Validation reports the current snapshot, ordered owners, effective CLI/profile
+budget, and zero-based configured check indexes with command hashes (not raw
+arguments). It does not run those checks, contact a provider, start a session,
+auto-update or authorize execution. The `run` command remains separate and
+revalidates everything. Preview is structural evidence only; inspect the actual
+configured checks and source ownership to make sure they fit the task.
+
+If you prefer to write the execution manifest manually, the format below is
+schematic: replace each `SHA256` with the exact 64-digit lowercase SHA-256 of
+the named file's bytes (e.g. `shasum -a 256 <file>` on macOS), and hash the exact
+UTF-8 task text (without a trailing newline). Verify indexes are zero-based
+positions in the existing `forge.json` verify array, not commands.
 
 ```json
 {
