@@ -234,6 +234,42 @@ Actual arm receipt hashes (streaming response bodies are the actual SSE bytes, i
 - **qwen B**: summary.json `6dc024afcaa743fcb94ac1123391fc964e4e2802bd6f86026dcc8603c4938757`; wire.jsonl `8ef56df74dd46a0169a05a99ab68115acd9426db1c27f0b1cc90c25f756df82a`; response-2.raw `1d0838d9f82c77acbf05bf817b5afaed342e991c2eaa06a34dbd4078a33e8158`; response-3.raw `987034a12e6582fa8a6f5e3e61a7f608576e4967a1394c2bc937229423afa835`; response-4.raw `680c6b5534b7ce8b16307043e3d4ae57461f72c476d27d70fd4432713eff6107`; response-5.raw `5f6616a139c5d7c5fbc1c9ad8654cc2320635576e5943398d200d2b147353943`; journal `fff4905e168ed9472b559ce0571763c71a51c89273cd16caed91d293f6c77bee`; trace `909c4cb97e391f14f0df7f6b087b279d0684408325f563fd58222e1367238637`.
 - **qwen N**: summary.json `eacb6e430c55d0e24a1ac0766eb05802e25b21a0e5cf0fa8483a410fe0be551b`; wire.jsonl `b90acf1a5634f91bb6406ec1250e253cd391299dac217e12b88db0ea85386929`; response-1.raw `a00a274826b2c14e3719b72d93871f6dcb5c9f3c817ba3a34c24c00a4f03caa8`.
 
+### Independent Ministral text/native edit pair
+
+A fresh, independently frozen two-file booking-availability task compared the existing default text edit protocol with explicit native mode using the **same** exact installed #54 package/source, Ministral Q4_K_M weights, runtime/template identity and text sampling profile above. This is a new task, not a retry of the failed inventory case. Both arms had output cap 256, context 4096, seed 42, temperature 0, four turns, single CPU/batch thread, GPU layers 0, parallel one, 6.5 GiB prelaunch available-memory threshold, 1.5 GiB floor and 240 s total wall bound. The native arm used the production 17-tool schema, not the synthetic doctor sentinel. Text and native prompt formats differ by design; no additional worklist, model, source edit or model-specific repair. Exactly one actual attempt per arm, baseline text first, no paid service.
+
+The task required `src/calendar.js` to classify Sunday and Saturday as weekends and `src/availability.js` to return a fresh empty array for weekends and a fresh ordered array copy for weekdays, preserving input, exports, labels and the shared dependency. The frozen finite safe after-images, protected source/check/config boundary and external behavioral grader were validated with 40 independent fixture controls (including original, partial and wrong/tampered cases). Both recorded scripted comparison proofs passed with the same two intended changed files; the native proof confirmed 17 tools versus zero for text and equal temperature/token budgets. This bounded guard is not a general hostile-code sandbox and can refuse legitimate answers outside its predeclared after-images. Actual independent grading remained authoritative.
+
+| Mode | Observed result | CLI / independent grade | Initial prompt tokens | Total elapsed | Minimum available KiB |
+| --- | --- | --- | ---: | ---: | ---: |
+| Text | 4 turns / 3 actions, one approved helper edit, caller unchanged | 1 / 1 (FAIL) | 749 | 153.077 s | 5,559,420 |
+| Native | 4 turns / 3 actions, one approved helper edit, caller unchanged | 1 / 1 (FAIL) | 2343 | 219.674 s | 5,564,920 |
+
+Both arms independently reached the exact same correct helper after-image SHA-256 `8bca611d2add788fe6078833451aa46aac5c9c13d4cd84198f891afe064e1322`; the caller remained byte-identical to its starter `9dc6ba20297b06a44d021376176a710c3ac2257c53c84d5d57b98462094f2491`. Both configured verifications failed and the external grader rejected each incomplete result. Both CLI results were `ok:false`, despite model summaries suggesting completion or further testing. All protected inputs unchanged, both servers exit 0, no watchdog or guard denials and no retry.
+
+Unlike the earlier capability-only probe, the native arm genuinely emitted streaming native `read`, `edit`, and `read` calls with explicit `tool_calls` finish reasons; the actual edit was decoded, approved once, and committed by the ordinary Run path. This establishes **one actual guarded native edit**, not a completed coding task. Native used more initial prompt tokens and elapsed about 66.6 s longer on this particular bounded CPU pair. There is no evidence of a whole-task completion benefit from switching protocols; a two-file follow-through gap persists in both. The next hypothesis is whether the **existing opt-in checked worklist** helps this smaller model finish both explicit source owners, with a new frozen task, identical owner/check hints in both text arms, candidate's independently validated manifest and existing authority/budget boundaries. Do not tune the parser, rerun the same fixture, or weaken approvals. No new inference is authorized by this receipt.
+
+Frozen SHA-256: spec `31b570ce295de1d0eb05a45f5720564f9dd45a7be960fabe84bed360161add67`; aggregate pair receipt `eeee233cabf7dc49879770a05bcdd68c5b44a9765164d6e4674ad7d06f979371`. All 80 actual evidence-file hashes and 86 frozen control hashes were independently rechecked for this documentation checkpoint. Key frozen controls:
+
+- `fixtures.json`: `fa76cc8b2616ee7a67d3b859b1dc69dfdb19025ea9eff7aabd36e523a7901b27`
+- `freeze.py`: `ab8990e2e38bee0ee4464c781966720b48fb249d4304e4779070f3187734e89d`
+- `grade.py`: `42b1434da091ee4857f0c2250ee8baf0fbd7a9ce05ccfc85e38037543e94b66a`
+- `grade-calendar.mjs`: `baadeb67204becfa442ec38e15a938c5127b7ae629950450af05c2ba7b8e2043`
+- `controls.py`: `3658874b8040b8f8f09eb874803a309687fe053bfe8748d0c168f904df3fdf25`
+- `controls/receipt.json`: `3e3a840134e4397ce679c1ff81b84b92bf5b3493ad5562e1d26e28b099cc74a6`
+- `guard.mjs`: `cdc4a7a5b6444cba42b227dc80389d64ce61655c4cec1051e1689380690de365`
+- `launch.sh`: `399c647592209599e320528e640b7bddbef54098794b7eac84ea92c154e1a60c`
+- `guard-proof.mjs`: `1d6a520e4d1c88ba69917ef92c079a0486a00b5d6b622260070b9b4830efe042`
+- `guard-B/proof.log`: `0b5f6d0d35abda849bdd615d36a2fa452202cc76ce7f71748a35f28c84136d28`
+- `pair.py`: `d82c90be23dbd97b363a7b63be8aac2308537e26f505348b373f87647708ee81`
+- `fixture-B/check.mjs`: `f2b65d099efb9560613f1adedf037c72625edc9a01ce13f145dd98df2820acd7`
+- `comparison-proof.json`: `f4278b77010b55353b9e47913e9f665397f092279a3020f6e5d71d7cbccb0c2a`
+
+Actual arm receipt identities (streaming response bodies are the actual SSE bytes):
+
+- **text**: summary.json `65812f6eb50f81c6000c8fef9be9e02335b688f6805b066bf0794091b42c7556`; wire.jsonl `e32f86a0dc9d8c6785406c737d41bce75ac89d01cf96fe2f1a3b64deb0a584f3`; response-2.raw `eb0fbbf8673a6cae564945f08bda02c53ae5a133685b466da0eb177452c239d4`; response-3.raw `722b78e9bcc695aaa12ea463b16854c3958258ab6862b7e5414177682cce3219`; response-4.raw `45a4aa83de1cef149a013cd0d443e9ab1dcdbbdca06343b135968bd7bb59e82d`; response-5.raw `ac0f8d8907105500a48e7537eaceb2dc5a5a04c84087d5c05ca5a5565411bcc4`; journal `7d4ac60f5a8287d3348156630fdc8b2069adabcd57f281c69413f933dd89272b`; trace `f8788f4f4f2fd81583788f60bd055be195d0a845e6b66068f7dad814a3c84c08`.
+- **native**: summary.json `267febe23165491ba4cf84e000240819857b28a5e822b49dabc71583e9145992`; wire.jsonl `e2109403c4fe19264f79fb6a568897dfaa0c5e5d7e21b401fe0f04e68f02bd97`; response-2.raw `e9b33793830a6414230ad67cb6a2f573ecc47d56304751c4a59cb48351e32f1e`; response-3.raw `591ce8deaf41dc8fc2d3f12465f38397cde629c8f284a3b89acfb42a022136ad`; response-4.raw `8b47bd9d0d3ecfe30620615c0825b6cad824622fd7a3d302e3693862145dbf68`; response-5.raw `aa9eb85480c734dc2eb06f86a0f5d487ef4bb8f0046edfb781f33a1c729a7ef5`; journal `f3a2fb6d331988cfb903289f37a24997c55ffb861670e9a8a21a398b70218b5c`; trace `d2656e9133f67e17f3c90cd861a3894afe9f0b5081876aa3f06c4f4869565cbd`.
+
 ## No-paid-compute development and evaluation
 
 1. Dot Cloud checkout only: `npm ci`, `npm run check`, `npm run build`, `npm pack --dry-run`, `node bin/forge replay bench/traces/`. No model keys required. All deterministic tests run before promotion, including negative controls.
