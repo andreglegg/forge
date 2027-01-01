@@ -32,7 +32,34 @@ A developer with a small local model can install Forge, choose a working local e
 | 4. Project intelligence (explicit TS paths slice implemented) | Add TypeScript path aliases, package/export/workspace resolution in bounded incremental steps; evaluate real deep cross-file tasks. Python and Go discovery adapters follow only when proven. |
 | 5. Release candidate (partial validation; not release-ready) | Compare current baseline and candidate on identical real-model task set. Confirm actual external test and no new regressions, no false-success in controlled cases, and user-visible smoke via installed package dry-run. Review security, docs and compatibility. Keep release/publish separate. |
 
-## Integrated v0.3 candidate checkpoint (not a release)
+## Integrated readiness checkpoint (#51, not a release)
+
+The current frozen integration head is [draft #51](https://github.com/andreglegg/forge/pull/51), `e8df6126c86cfb9e3f7c8c8ce65a03424493a22d`, tree `f2b932974c88f5990bf974da77132cf6b74c1ba0`, corresponding to reviewed local commit `ea6f689f8c664eb061b53855bd98397114e403a3`. The earlier #45 checkpoint below is historical, not the latest validation identity. The package remains 0.2.2; no merge, release or npm publish. Exact full check and prepack passed 762 tests (five skips), build and package dry-run. All six Linux/macOS/Windows Node 22/24 jobs passed on the exact #51 [push](https://github.com/andreglegg/forge/actions/runs/53085329722) and [pull request](https://github.com/andreglegg/forge/actions/runs/53085372427) runs. Earlier Windows-specific failures and fixes remain in the historical receipt.
+
+| Stacked draft | Exact head | Latest standard push CI | Review scope |
+| --- | --- | --- | --- |
+| [#46](https://github.com/andreglegg/forge/pull/46) | `27ade6e399e5f7f0caa3404dff85642edb3f3019` | [53077473756](https://github.com/andreglegg/forge/actions/runs/53077473756) | Historical integrated package and actual cart evidence |
+| [#47](https://github.com/andreglegg/forge/pull/47) | `c5cd30f2fc1dc4e30447ec12a8366cc8cd05e73e` | [53079067040](https://github.com/andreglegg/forge/actions/runs/53079067040) | Bounded typed anchor-miss recovery |
+| [#48](https://github.com/andreglegg/forge/pull/48) | `c5a87a6286cad1cafe78ac43b16bd71e6cb3112f` | [53080327296](https://github.com/andreglegg/forge/actions/runs/53080327296) | Independent held-out article evidence |
+| [#49](https://github.com/andreglegg/forge/pull/49) | `c4dbebb463d5144755de8c10f2b66e945e666a30` | [53082191167](https://github.com/andreglegg/forge/actions/runs/53082191167) | Explicit opt-in checked worklist with exact progress receipts |
+| [#50](https://github.com/andreglegg/forge/pull/50) | `14b6d3b8ecde8ec84d357f460da1223bc24c7c6b` | [53084116202](https://github.com/andreglegg/forge/actions/runs/53084116202) | Offline deterministic worklist prepare/validate |
+| [#51](https://github.com/andreglegg/forge/pull/51) | `e8df6126c86cfb9e3f7c8c8ce65a03424493a22d` | [53085329722](https://github.com/andreglegg/forge/actions/runs/53085329722) | Native and exact edit integrity |
+
+All exact latest standard push matrices for #40–51 passed six jobs (see #40–45 historical table below). Independently validate the installed artifact as well as the checkout: on a disposable Linux consumer, the exact #51 local tarball (SHA-256 `0a506c32e4454064d6d9d51931a6ff19c7a0a53d90e36bd8363e2b7ff6892e2e`) passed **all eleven scripted installed CLI scenarios**. The initial ordinary offline npm install failed with missing cached registry metadata (`ENOTCACHED`), retained as an infrastructure result; a second offline install used the exact cached runtime dependency bodies verified against the source lock integrities and `npm ci --offline`. No remote npm install, package publication, global install or service payment. This demonstrates a fresh local Linux consumer with a prepopulated dependency cache, not unaided online/offline installation on arbitrary devices or installed macOS/Windows acceptance.
+
+| Installed scenario | Observed acceptance |
+| --- | --- |
+| `init`, catalog-only health | Init 0 requests; catalog 1 request, 0 generation turns |
+| Ordinary workspace edit, read-only | Both passed in 2 turns; independent edit grade 0, read-only not presented as verified code |
+| Worklist prepare stdout, exclusive save, validate | All 3 exit 0, zero provider requests, zero checks/session, same protected source |
+| Stale execution, explicit worklist, restart refusal | Stale and resume each exit 2, zero requests; separate two-owner run passes in 3 turns, both independent configured checks and external grade 0 |
+| Malformed native edit with completion prose | Exit 1, zero commits, independent grade 1; protected bytes unchanged |
+
+Independent SHA-256 receipts: summary `1baccc243e582d8f97396c8716b726de19efcd227fd8bab120510f57f6be9afa`, observed cases `4973de5729f0bf77c11b19988862b11660eb9bce9cb25f8e32ed05cb0c81f3dc`, frozen fixture `4e48c2def122965b8e90db5209bb3e601c20ed9cf2b1bd18fb102a9c0da686a9`, external grader `016bc3bdabab9bd6d24a28c9de2374937d7a82599a9fe4c4247795b447eaa086`, driver `9d5fe5d7f81e94a6a1882e3103385c606567929310cd207b590f517b980fbb47`, locked dependency receipt `41b44dad3044da8242a659157d0e83c8cd7cc5db27dff5f5d72427ba86e2f1dc`.
+
+**What this supports:** a substantially better engineering candidate with independently measured benchmark integrity, explicit local first-run setup, honest analysis/completion states, safe narrow edit recovery, durable request history, bounded cross-package context, reviewed worklist execution and offline preparation. The actual 7B text-mode results below are exactly one narrowly matched subtraction success, two paired multi-file failures (cart and article), and one partial checked-worklist result ending at the watchdog. This is not an aggregate improvement, a reliable multi-file agent, actual native-provider qualification, 9B qualification, autonomous planning, or worklist resume. Native integrity has only scripted wire evidence. Continue with the existing safe default text mode; do not silently select native or infer edits. Release remains a separately reviewed gate, including broader independent real-model tasks and device/package acceptance, no paid services.
+
+## Earlier integrated v0.3 candidate checkpoint (#45, historical, not a release)
 
 The current npm package version remains 0.2.2. The nominated exact integration
 source is `c35c104b0652c18dfdd49e4a132fe6d9cf6cca50`, Git tree
