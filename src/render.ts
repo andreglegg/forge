@@ -10,8 +10,9 @@
  * no pty, no capture harness and no snapshot of terminal escape codes.
  */
 
+import type { AssistedAudit } from "./assisted-run.js";
 import { LOGO_COLUMNS, LOGO_TRUECOLOR } from "./logo.js";
-import type { Decision, RunEvent } from "./runtime.js";
+import type { Decision, RunEvent, RunState } from "./runtime.js";
 import type { Hunk } from "./workspace.js";
 
 /**
@@ -287,4 +288,105 @@ export function diffFrame(
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
+}
+
+/** Render only finalized reviewed evidence, never model prose or a new verdict.
+ * The machine result and historical journal keep their existing shapes. */
+export function renderReviewedOutcome(
+  code: number,
+  state: Pick<RunState, "committed" | "cancelled" | "done" | "ok">,
+  worklist:
+    | {
+        current: boolean;
+        maxTurns: number;
+        steps: readonly { id: string; paths: readonly string[]; status: string }[];
+      }
+    | undefined,
+  assisted: AssistedAudit | undefined,
+  terminal: { confirmed: boolean; status: string } | undefined,
+  verification: "not-recorded" | "pending" | "passed" | "failed",
+  lastCheckFailed = false,
+): string[] {
+  if (worklist === undefined) return [];
+  const cancelled = state.cancelled || terminal?.status === "cancelled";
+  const stale = !worklist.current || terminal?.status === "stale";
+  const checked =
+    worklist.steps.length > 0 && worklist.steps.every((step) => step.status === "checked");
+  const verified =
+    code === 0 &&
+    state.ok &&
+    state.done &&
+    checked &&
+    !stale &&
+    !cancelled &&
+    verification === "passed" &&
+    (assisted === undefined || (assisted.kind === "finished" && assisted.outcome === "verified"));
+  const checkedIncomplete =
+    code !== 0 &&
+    terminal?.confirmed === true &&
+    terminal.status === "passed" &&
+    !state.done &&
+    (assisted === undefined ||
+      (assisted.kind === "finished" && assisted.outcome === "checked-incomplete")) &&
+    checked &&
+    !stale &&
+    !cancelled;
+  const outcome = cancelled
+    ? "cancelled"
+    : stale
+      ? "stale reviewed state"
+      : verified
+        ? "verified at run end"
+        : checkedIncomplete
+          ? "checks passed; model completion missing"
+          : "incomplete";
+  const lines = [
+    `Reviewed task: ${outcome} (exit ${code})`,
+    `  Reviewed state at run end: ${stale ? "changed / unverified" : "matched"}`,
+  ];
+  if (verified || checkedIncomplete)
+    lines.push("  Configured checks: passed at run end (not a current-state guarantee).");
+  else if (cancelled || stale) lines.push("  Configured checks: no verified final state.");
+  else if (verification === "failed" || terminal?.status === "failed" || lastCheckFailed)
+    lines.push("  Configured checks: last recorded verification failed; no verified final state.");
+  else if (verification === "not-recorded")
+    lines.push("  Configured checks: no current verification evidence.");
+  else lines.push("  Configured checks: no confirmed final verification.");
+  for (const step of worklist.steps) {
+    // IDs and paths come from the bounded reviewed manifest, not model prose.
+    lines.push(`  ${step.id}: ${stale ? "unverified" : step.status} — ${step.paths.join(", ")}`);
+  }
+  lines.push(`  Recorded committed paths: ${state.committed.length} (not a fresh disk inspection)`);
+  if (assisted?.kind === "finished") {
+    lines.push(
+      `  Assisted attempts: ${assisted.attempts}/${worklist.maxTurns}; notes: ${assisted.notes}; approvals: ${assisted.approvals}; denials: ${assisted.denials}; elapsed: ${(assisted.elapsedMs / 1000).toFixed(3)}s`,
+    );
+    // These are fixed runtime stop labels, not arbitrary exception or model text.
+    const stopLabels = new Set([
+      "cancelled",
+      "input closed",
+      "deadline reached",
+      "invalid terminal input limit",
+      "user stopped",
+      "journal write failed",
+      "stale or cancelled approval",
+      "terminal approval failed",
+      "context preparation failed",
+      "reviewed state changed while paused",
+      "reviewed state stale or cancelled before generation",
+    ]);
+    if (assisted.stopped !== null)
+      lines.push(
+        `  Terminal stop: ${stopLabels.has(assisted.stopped) ? assisted.stopped : "recorded stop"}`,
+      );
+  }
+  if (verified) lines.push("  Review the resulting diff before keeping changes.");
+  else
+    lines.push(
+      "  Review current files and configured checks before further work. This run cannot resume; any new run needs a fresh explicit review.",
+    );
+  lines.push(
+    "  History: forge show <session ID below> (historical evidence, not current verification).",
+  );
+  return lines;
 }

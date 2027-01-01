@@ -293,6 +293,17 @@ only what the configured commands inspect. Incomplete, failed, cancelled or
 stale evidence never marks steps checked. Historical show is not current proof,
 and worklist execution still cannot resume.
 
+The human end-of-run summary gives the final outcome and exit status,
+each reviewed step's status, recorded commit count and verification
+evidence. A matching reviewed state or recorded edit count is not a new
+disk inspection; a check pass applies to the run's verification boundary.
+Partial edits can remain on disk after a failed, cancelled or incomplete
+run, so review files and checks before creating a fresh reviewed task.
+Use `forge show <session-id>` for historical events. Machine-readable
+results remain available through the existing `--json` and
+`--stream-json` options where supported. Assisted mode continues to
+require a terminal; it does not accept those flags.
+
 **Experimental human-assisted terminal run.** Use this when you want to
 correct the model during one original reviewed worklist run, rather than
 start a new task with a fresh budget:

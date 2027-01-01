@@ -348,6 +348,18 @@ fresh actual Mac/Windows installed consumer acceptance, worklist resume,
 semantic planning and broader provider support remain open. No paid
 compute or hidden fallback.
 
+**Candidate handoff:** stop adding runtime features for now. The final
+human reviewed-run summary separates checked, pending and incomplete
+work, without changing machine receipts, permissions or exit codes.
+Keep one source-pinned review candidate and use the quickstart above.
+Remaining release gates are an exact installed-package acceptance
+on target platforms (including a real interactive Mac terminal and a
+chosen local endpoint), safe execution isolation for untrusted projects,
+and a newly predeclared user-assisted workflow with independent
+behavior tests and measured human intervention. Existing deterministic
+evidence is not a substitute for those gates. No new autonomous coding
+claim, release, or model run follows from this handoff.
+
 ### Experimental terminal assistance (offline mechanism)
 
 An explicitly selected `--assist` reviewed worklist can accept a bounded

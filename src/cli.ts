@@ -131,6 +131,7 @@ import {
   banner,
   renderHeadless,
   renderInteractive,
+  renderReviewedOutcome,
   useColor,
   useTruecolor,
 } from "./render.js";
@@ -3593,11 +3594,24 @@ async function headless(
   else if (asJson) {
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
-    if (assisted !== undefined) io.out(`  assisted result: ${JSON.stringify(assistedReceipt)}`);
-    if (finalWorklistStatus !== undefined)
-      io.out(`  worklist result: ${JSON.stringify(finalDocument["worklist"])}`);
-    if (terminalCheck?.confirmed)
-      io.out("Configured checks passed; model did not report completion (exit 1).");
+    if (finalWorklistStatus !== undefined) {
+      const lastCheck = run.journal
+        .all()
+        .findLast(
+          (event) =>
+            event.type === "verification.started" || event.type === "verification.finished",
+        );
+      for (const line of renderReviewedOutcome(
+        finalCode,
+        finalDocument.state,
+        finalWorklistStatus,
+        assistedReceipt,
+        terminalCheck,
+        recordedVerification(run.journal),
+        lastCheck?.type === "verification.finished" && !lastCheck.passed,
+      ))
+        io.out(line);
+    }
     if (finalCode === 0 && mode !== "workspace")
       io.out(`${mode} mode: analysis complete; code verification not run`);
     io.out(

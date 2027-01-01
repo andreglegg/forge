@@ -62,7 +62,7 @@ CASES = [
     "unsupported", "unsupported-native", "unsupported-json", "non-tty", "low-tpm",
     "invalid", "timeout", "eof", "cancel-pause", "stale", "stale-approval",
     "journal", "429", "cancel-generation", "cancel-check", "cancel-approval",
-    "deny", "wrong-owner", "note-count",
+    "deny", "wrong-owner", "note-count", "partial", "check-fail", "reviewed-json", "reviewed-human", "default-human",
 ]
 
 
@@ -125,7 +125,8 @@ def run_arm(case, out_dir):
         env = sanitized_env(base)
         simple = case == "context4096"
         task = SIMPLE_TASK if simple else TASK
-        check2 = CHECK2 + ("\nawait new Promise(r=>setTimeout(r,5000));" if case == "cancel-check" else "")
+        check2 = CHECK2 + ("\nawait new Promise(r=>setTimeout(r,5000));" if case == "cancel-check" else
+                           "\nassert.fail('scripted check failure');" if case == "check-fail" else "")
         commands = [[NODE, "check1.mjs"]]
         protected = {"check1.mjs": CHECK1, "package.json": '{"type":"module"}'}
         steps = [{"id": "capacity", "goal": "Capacity four", "owners": [
@@ -252,13 +253,17 @@ def run_arm(case, out_dir):
             NODE, str(FORGE), "run", task, "--repo", str(root),
             "--url", f"http://127.0.0.1:{server.server_port}/v1", "--model", "scripted",
             "--context", "4096" if simple else "16384", "--max-tokens", "384",
-            "--max-turns", "2" if case in ("terminal", "ordinary", "no-note") else (
+            "--max-turns", "2" if case in ("terminal", "ordinary", "no-note", "check-fail", "reviewed-json", "reviewed-human", "default-human") else (
                 "1" if case in ("wrong-owner", "429", "cancel-generation", "deny",
-                               "stale-approval", "cancel-approval", "context4096") else "6"
+                               "stale-approval", "cancel-approval", "context4096", "partial") else "6"
             ), "--worklist", "reviewed.json",
         ]
-        if case == "ordinary":
-            args += ["--yes", "--stream-json"]
+        if case == "default-human":
+            args = args[:-2] + ["--yes"]
+        elif case in ("ordinary", "reviewed-json", "reviewed-human"):
+            args += ["--yes"]
+            if case != "reviewed-human":
+                args += ["--stream-json" if case == "ordinary" else "--json"]
         else:
             args += ["--assist", "--assist-seconds", "2" if case == "timeout" else "12"]
         if case == "unsupported":
@@ -274,7 +279,7 @@ def run_arm(case, out_dir):
         steering_prompts = approval_prompts = 0
         cancelled = False
         try:
-            if case in ("non-tty", "ordinary"):
+            if case in ("non-tty", "ordinary", "reviewed-json", "reviewed-human", "default-human"):
                 child = subprocess.Popen(
                     args, cwd=root, env=env, stdin=subprocess.DEVNULL,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
@@ -291,11 +296,21 @@ def run_arm(case, out_dir):
                     (out_dir / f"{case}.log").write_text(output)
                     (out_dir / f"{case}.json").write_text(json.dumps(receipt, indent=2))
                     return receipt
-                envelopes = [json.loads(line) for line in stdout.splitlines()]
-                final = envelopes[-1]["result"]
-                assert final["ok"] and final["state"]["done"] and final["state"]["ok"]
-                assert final["state"]["pendingApproval"] is None
-                assert "assisted" not in final
+                if case == "default-human":
+                    assert "Reviewed task:" not in stdout and "Assisted attempts:" not in stdout
+                elif case == "reviewed-human":
+                    assert "Reviewed task: verified at run end (exit 0)" in stdout
+                    assert "capacity: checked — src/warehouse.js" in stdout
+                    assert "order: checked — src/order.js" in stdout
+                    assert "Assisted attempts:" not in stdout
+                else:
+                    final = json.loads(stdout) if case == "reviewed-json" else [
+                        json.loads(line) for line in stdout.splitlines()
+                    ][-1]["result"]
+                    assert final["ok"] and final["state"]["done"] and final["state"]["ok"]
+                    assert final["state"]["pendingApproval"] is None
+                    assert "assisted" not in final and "Reviewed task:" not in stdout
+                    assert [s["status"] for s in final["worklist"]["steps"]] == ["checked","checked"]
             else:
                 fd, slave = pty.openpty()
                 child = None
@@ -416,7 +431,7 @@ def run_arm(case, out_dir):
         if events and journal_paths:
             jf = journal_paths[0]
             before = len(requests)
-            for command in ("show", "continue"):
+            for command in (("show",) if case == "default-human" else ("show", "continue")):
                 result = subprocess.run(
                     [NODE, str(FORGE), command, jf.stem, "--repo", str(root)],
                     cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True,
@@ -424,7 +439,7 @@ def run_arm(case, out_dir):
                 )
                 history[command] = result.returncode
                 (out_dir / f"{case}-{command}.log").write_text(result.stdout + result.stderr)
-            assert len(requests) == before and history["continue"] == 2
+            assert len(requests) == before and (case == "default-human" or history["continue"] == 2)
             assert history["show"] == (0 if code == 0 else 1)
             if case == "positive":
                 snapshot = jf.read_text()
@@ -459,7 +474,7 @@ def run_arm(case, out_dir):
         print(case, code, requests, "grade", independent, flush=True)
 
         success_with_note = case in ("positive", "phase")
-        if success_with_note or case in ("no-note", "ordinary"):
+        if success_with_note or case in ("no-note", "ordinary", "reviewed-json", "reviewed-human"):
             assert code == independent == 0 and checks == ["1", "2", "1", "2"], receipt
             assert mutations == [HELPER, CALLER] and decisions == ["once", "once"]
             assert streamed == (3 if success_with_note else 2)
@@ -474,10 +489,13 @@ def run_arm(case, out_dir):
                     "kind": "note", "afterTurn": 1, "source": "terminal-user", "text": NOTE,
                 }
                 assert len([a for a in audit if a["kind"] == "note"]) == 1
-            elif case == "ordinary":
+            elif case in ("ordinary", "reviewed-json", "reviewed-human"):
                 assert not audit
             else:
                 assert not any(a["kind"] == "note" for a in audit)
+        elif case == "default-human":
+            assert code == independent == 0 and mutations == [HELPER, CALLER] and not audit
+            assert streamed == 2 and checks
         elif case == "terminal":
             assert code == 1 and independent == 0 and checks == ["1", "2", "1", "2"] and streamed == 2
         elif case.startswith("unsupported"):
@@ -491,6 +509,12 @@ def run_arm(case, out_dir):
             else:
                 assert code == 1 and streamed == 0 and not receipt["helperChanged"]
                 assert "prompt" in output.lower() and ("context" in output.lower() or "original task" in output.lower())
+        elif case == "partial":
+            assert code == 1 and independent != 0 and mutations == [HELPER] and not checks
+            assert "capacity: edited / awaiting check" in output and "order: pending" in output
+        elif case == "check-fail":
+            assert code == 1 and independent == 0 and mutations == [HELPER, CALLER]
+            assert checks == ["1", "2"] and "Configured checks: last recorded verification failed; no verified final state." in output
         elif case == "cancel-check":
             assert code == 1 and checks in (["1", "2"], ["1", "2", "1", "2"]) and independent == 0
         else:
@@ -513,8 +537,24 @@ def run_arm(case, out_dir):
             expected = "verified" if code == 0 else "checked-incomplete" if case == "terminal" else "incomplete"
             assert finished["outcome"] == expected
             assert history["show"] == (0 if expected == "verified" else 1)
-            reported = re.findall(r"assisted result: (\{[^\r\n]*\})", output)
-            assert len(reported) == 1 and json.loads(reported[0]) == finished, receipt
+            line = (f"Assisted attempts: {finished['attempts']}/" +
+                    str(next(a["maxTurns"] for a in audit if a["kind"] == "started")) +
+                    f"; notes: {finished['notes']}; approvals: {finished['approvals']}; "
+                    f"denials: {finished['denials']}; elapsed: {finished['elapsedMs']/1000:.3f}s")
+            assert output.count(line) == 1, receipt
+            if code == 0:
+                assert "Reviewed task: verified at run end (exit 0)" in output
+            elif case == "terminal":
+                assert "Reviewed task: checks passed; model completion missing (exit 1)" in output
+            else:
+                assert "Reviewed task: verified at run end" not in output
+                assert "This run cannot resume" in output
+            assert "Recorded committed paths: " + str(len(mutations)) in output
+            if case in ("stale", "stale-approval", "cancel-pause", "cancel-check", "cancel-approval", "cancel-generation"):
+                assert ("Reviewed task: stale reviewed state" in output or
+                        "Reviewed task: cancelled" in output)
+            if case == "low-tpm":
+                assert "Configured checks: no current verification evidence." in output
         if case == "journal":
             backup = next((root / ".forge/sessions").glob("*.bak"))
             backup_events = [json.loads(line) for line in backup.read_text().splitlines()]
@@ -532,12 +572,16 @@ def run_arm(case, out_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path, help="new receipt directory (must not exist)")
+    parser.add_argument("--forge", type=Path, help="explicit locally installed package bin/forge (default: built checkout)")
     parser.add_argument("cases", nargs="*", choices=CASES, help="optional subset, defaults to all")
     args = parser.parse_args()
     if not __debug__:
         parser.error("assertions must remain enabled; do not run with -O")
     if os.name != "posix" or NODE is None or GIT is None:
         parser.error("POSIX PTY, Node and Git required")
+    global FORGE
+    if args.forge is not None:
+        FORGE = args.forge.resolve(strict=True)
     if not (FORGE.parent.parent / "dist/cli.js").is_file():
         parser.error("build Forge with npm run build first")
     cases = args.cases or CASES
