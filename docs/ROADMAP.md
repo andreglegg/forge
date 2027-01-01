@@ -23,7 +23,7 @@ This roadmap applies to the current TypeScript product. See `STATUS.md` for the 
 ## 0.2 deeper project intelligence
 
 - Global npm installs self-update to the exact latest compatible stable release, with a bounded registry check, explicit `forge update`, and an opt-out.
-- Resolve TypeScript path aliases, package imports, package exports, and workspace package boundaries.
+- Explicit bounded TypeScript path aliases are implemented in the v0.3 draft candidate; inherited configs, package imports/exports and deeper workspace package boundaries remain planned.
 - Add Python and Go symbol/reference adapters without weakening revision binding.
 - Expand focused verification beyond deterministic Node test commands.
 - Measure bounded retry recovery rate and false-success rate on retained real repositories.
@@ -33,7 +33,7 @@ This roadmap applies to the current TypeScript product. See `STATUS.md` for the 
 
 The ordered [v0.3 development plan](NEXT_VERSION_V03.md) prioritizes trusted
 real-project evaluation, local-model setup and actual reliability before
-broadening integration. The following integration milestones remain planned.
+broadening integration. The candidate checkpoint records six stacked engineering drafts, a green full deterministic suite and six platform CI jobs, actual offline installed-package smoke, one matched 7B edit recovery and a failed matched two-edit task. The latter is a real release qualification gap, not solved by the mechanism proofs. Next prioritize bounded multi-file task decomposition and repeated independent real-project evaluation; no version release until these gates are reviewed. The following integration milestones remain planned.
 
 ### Integration maturity
 
