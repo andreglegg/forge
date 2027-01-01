@@ -200,7 +200,9 @@ export function renderHeadless(event: RunEvent): string | null {
         ? `terminal-user note accepted after turn ${event.audit.afterTurn}`
         : event.audit.kind === "finished"
           ? `assisted terminal receipt: ${event.audit.outcome}`
-          : null;
+          : event.audit.kind === "context-reduced"
+            ? `assisted context: omitted ${event.audit.omitted.length} exact redundant failed attempt(s), ${event.audit.beforeBytes} → ${event.audit.afterBytes} bytes`
+            : null;
     case "turn.started":
       return `turn ${event.turn}`;
     case "action.proposed":

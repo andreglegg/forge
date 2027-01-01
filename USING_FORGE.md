@@ -319,7 +319,17 @@ notes per run. The local journal append must succeed before the next model
 request (not a power-loss durability guarantee), and that request must contain the exact user-role correction.
 Do not enter secrets. A note can clarify work on the original reviewed
 owners only; it cannot change scope, checks, approvals, or the total
-budget. Compaction may omit older notes; the next note must fit intact.
+budget. Ordinary compaction may omit older notes; the next note must fit intact.
+If exact byte admission would otherwise refuse a request, assisted mode can
+omit an older whole assistant/failure pair only when a consecutive newer
+pair is exactly identical and both are typed anchor misses on the same
+current reviewed owner. The newest failure, original task/setup, accepted
+notes and all other observations stay intact in that fallback. Mixed
+failures, reads, approvals, mutations, checks and stale state are not
+eligible. The full original transcript, journal, trace and loop guards
+are unchanged. Forge records the bounded reduction before dispatch; it
+does not enlarge the prompt cap, retry a request, add a turn, or grant
+permission. A request that still does not fit is refused.
 Invalid commands are refused, and repeated invalid input stops rather
 than guessing a decision. Input outside a prompt is not queued.
 
@@ -350,7 +360,9 @@ retained; project, home and temporary directories are disposable.
 ```sh
 npm run build
 smoke=$(mktemp -d)
-python3 -I scripts/assisted-pty-smoke.py --out "$smoke/receipts"
+python3 -I -B scripts/assisted-pty-smoke.py --out "$smoke/receipts"
+replay=$(mktemp -d)
+python3 -I -B scripts/assisted-context-replay.py --out "$replay/receipts"
 ```
 
 **Experimental guided short edits.** For a small reviewed existing-file task

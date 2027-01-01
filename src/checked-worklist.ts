@@ -639,6 +639,11 @@ export class CheckedWorklist {
       })),
     };
   }
+  /** No new scope: compare typed runtime evidence with the reviewed current revision. */
+  matchesReviewedOwnerRevision(relative: string, revision: string): boolean {
+    return this.latest.get(relative) === revision && this.current();
+  }
+
   notice(): string {
     const active = this.active();
     // User reviewed the manifest; its labels are bounded data, never commands.

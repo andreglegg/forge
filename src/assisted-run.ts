@@ -1,6 +1,11 @@
 /** Opt-in terminal input and immutable admission budget. No tool authority. */
 import { randomBytes } from "node:crypto";
 import { createInterface, type Interface } from "node:readline";
+import {
+  AssistedFailedHistory,
+  AssistedPromptCapacityError,
+  type DuplicateContextAudit,
+} from "./assisted-context.js";
 import { type Message, type ProviderConfig, replyBudget } from "./provider.js";
 
 export const MAX_ASSIST_NOTES = 2;
@@ -10,6 +15,7 @@ export type AssistedAudit =
   | { kind: "started"; maxTurns: number; maxWallMs: number; maxNotes: number }
   | { kind: "note"; afterTurn: number; source: "terminal-user"; text: string }
   | { kind: "attempt"; attempt: number }
+  | DuplicateContextAudit
   | {
       kind: "finished";
       attempts: number;
@@ -87,11 +93,10 @@ export function validateAssistedPrompt(
 ): void {
   const bytes = Buffer.byteLength(JSON.stringify(messages));
   const output = replyBudget(config);
-  if (bytes + output + 512 > config.contextWindow)
-    throw new Error("Assisted prompt exceeds conservative context budget.");
+  if (bytes + output + 512 > config.contextWindow) throw new AssistedPromptCapacityError("context");
   const rate = config.tokensPerMinute ?? 0;
   if (rate > 0 && bytes + output + Math.max(256, Math.ceil(rate * 0.1)) > rate)
-    throw new Error("Assisted prompt exceeds configured throughput budget.");
+    throw new AssistedPromptCapacityError("throughput");
   if (
     messages[1]?.role !== "user" ||
     !messages[1].content.includes(originalTask) ||
@@ -123,6 +128,7 @@ export class AssistedRun {
   denials = 0;
   journalFailed = false;
   currentNote: string | null = null;
+  readonly failedHistory = new AssistedFailedHistory();
 
   constructor(
     readonly maxTurns: number,

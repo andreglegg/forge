@@ -25,6 +25,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { AssistedPromptCapacityError, assistedPromptByteLimit } from "./assisted-context.js";
 import { AssistedRun, validateAssistedConfig, validateAssistedPrompt } from "./assisted-run.js";
 import {
   describeBackend,
@@ -989,6 +990,7 @@ async function oneTurn(
   assisted?: AssistedRun,
   originalTask?: string,
   assistedCurrent?: () => boolean,
+  assistedOwnerCurrent?: (path: string, revision: string) => boolean,
 ): Promise<{
   text: string;
   final: string | null;
@@ -1014,10 +1016,10 @@ async function oneTurn(
           assisted === undefined ? transcriptBudgetChars(config) : assistedBudget(config),
         )
       : { messages: guided.messages(), report: null };
-  const requestMessages = compaction.messages;
+  let requestMessages = compaction.messages;
   // Recorded only when the transcript was actually altered, so a turn that fit
   // its budget stays silent in the journal.
-  if (compaction.report !== null) run.recordCompaction(compaction.report);
+  if (assisted === undefined && compaction.report !== null) run.recordCompaction(compaction.report);
   let guidedDecoded: ReturnType<GuidedEditing["decode"]> | undefined;
   if (guided !== undefined) {
     raw = await guidedCompletion(config, requestMessages, signal);
@@ -1025,7 +1027,53 @@ async function oneTurn(
     guidedDecoded = guided.decode(raw);
     turn = guidedDecoded.turn;
   } else if (assisted !== undefined) {
-    validateAssistedPrompt(config, requestMessages, originalTask ?? "", assisted.currentNote);
+    const validate = (candidate: readonly Message[]) =>
+      validateAssistedPrompt(config, candidate, originalTask ?? "", assisted.currentNote);
+    try {
+      validate(requestMessages);
+      if (compaction.report !== null) run.recordCompaction(compaction.report);
+    } catch (error) {
+      const refuseOriginal = (): never => {
+        if (compaction.report !== null) run.recordCompaction(compaction.report);
+        throw error;
+      };
+      // Only the existing byte/throughput admission refusal can enter this
+      // fallback; no provider request has been issued or budget renewed.
+      if (
+        !(error instanceof AssistedPromptCapacityError) ||
+        !assisted.active() ||
+        assistedCurrent?.() !== true ||
+        assistedOwnerCurrent === undefined
+      )
+        return refuseOriginal();
+      const reduced = assisted.failedHistory.reduce(
+        messages,
+        requestMessages,
+        run.journal.all(),
+        assisted.attempts,
+        run.snapshot().turn,
+        error.reason,
+        assistedPromptByteLimit(config),
+        assistedOwnerCurrent,
+        validate,
+      );
+      if (
+        reduced === null ||
+        !assisted.active() ||
+        assistedCurrent?.() !== true ||
+        run.snapshot().pendingApproval !== null ||
+        run.snapshot().done
+      )
+        return refuseOriginal();
+      const seq = run.recordAssisted(reduced.audit);
+      if (
+        !(await assisted.waitPersisted(seq)) ||
+        !assisted.active() ||
+        assistedCurrent?.() !== true
+      )
+        throw new Error("Assisted context reduction was not persisted or became stale.");
+      requestMessages = reduced.messages;
+    }
     if (!assisted.active() || assisted.attempts >= assisted.maxTurns)
       throw new Error("Assisted run exhausted or cancelled.");
     const seq = run.recordAssisted({ kind: "attempt", attempt: ++assisted.attempts });
@@ -3037,6 +3085,7 @@ async function headless(
           break;
         }
       }
+      const assistedEventStart = run.journal.all().length;
       const meter = new TurnMeter(() => Date.now());
       meter.start();
       const result = await oneTurn(
@@ -3052,6 +3101,9 @@ async function headless(
         assisted,
         task,
         assisted === undefined ? undefined : () => worklist?.observe(run.journal.all()) === true,
+        assisted === undefined
+          ? undefined
+          : (path, revision) => worklist?.matchesReviewedOwnerRevision(path, revision) === true,
       );
       usages.push(meter.finish());
       if (
@@ -3257,11 +3309,22 @@ async function headless(
               turn + 1 < maxTurns,
             )
           : null;
+      const pairStart = messages.length;
       messages.push({ role: "assistant", content: result.text });
       messages.push({
         role: "user",
         content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${worklist === undefined ? (recoveryWorklist ?? progress.steer() ?? "") + (verificationCadence.steer() ?? "") : worklist.notice()}`,
       });
+      if (assisted !== undefined)
+        assisted.failedHistory.record(
+          messages,
+          pairStart,
+          run.journal.all(),
+          assistedEventStart,
+          result,
+          assisted.attempts,
+          run.snapshot().turn,
+        );
       if (worklist !== undefined && turn + 1 === maxTurns && result.committedMutation)
         exhaustionEligible = true;
     }

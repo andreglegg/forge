@@ -489,11 +489,17 @@ fifth candidate of 10,793 content characters and 11,417 serialized bytes,
 25 bytes beyond the ceiling. It is **not an actual fifth prompt** or
 inference result. Existing general compaction counts content characters;
 its report is null on that candidate, and exact byte admission refuses.
-A very narrow assisted-only duplicate failed-pair omission design is
-under review; it would retain original setup, latest exact failure,
-reviewed revisions, exact notes, complete journal and budgets. No
-runtime change or new trial follows from this receipt, and an admitted
-fifth attempt would not establish coding benefit.
+The subsequent offline implementation is a narrow assisted-only
+overflow fallback. It can omit an older whole exact duplicate of a
+consecutive typed anchor-miss pair on the same current reviewed owner
+revision, with no intervening read/approval/mutation/check or mixed
+failure. Exact raw result equality is required as well as the rendered
+assistant/observation pair. It retains original setup, latest failure,
+all notes and other observations, complete journal/trace, loop guards
+and the unchanged admission/turn/time budgets. Audit is appended before
+the original attempt is dispatched; failed append, cancellation or
+stale state prevents dispatch. Ordinary successful admission is
+unchanged. No retry or additional authority is introduced.
 
 SHA-256 frozen spec `65ceed16ec88e6b7555f4aecf1af04e6de0cc38488c2e31b1be82d6ec3ad121d`,
 proof index `65edcbc0748a8de13bead8f6fc5333189c56861ddb8eaed221e0c3ca262ed804`,
@@ -517,6 +523,44 @@ model artifacts. One completed matched task and one unmatched safe
 failure are neither evidence of autonomous improvement nor general
 reliability or release readiness. No causal claim about notes, context,
 prompt examples or model quality from this small incomplete suite.
+
+### Offline assisted admission fallback
+
+The repository-owned [POSIX replay](../scripts/assisted-context-replay.py)
+uses the built CLI, a scripted local loopback, exact frozen decoded R
+responses and notes, and disposable synthetic files. Original R
+checkers are replaced by tripwires, never invoked in that replay.
+The first four request message byte counts and hashes matched the
+actual receipt on the Cloud interpreter path (portable replay records
+normalized hashes if that path differs). The would-be fifth was reduced
+from 11,417 to 10,075 bytes at the same 11,392 ceiling, retaining attempt
+4 and omitting only its duplicate attempt 3. The original scripted bad
+anchor remained refused; the sixth admitted original attempt also
+failed safely. No edits, approvals or checks; CLI 1. **The actual R
+run never sent a fifth request.** This is admission mechanism evidence,
+not coding benefit or a changed historical grade.
+
+Two distinct scripted held-out owner edits and both configured checks
+passed independently (CLI 0) under the same 10,004-byte ceiling with
+either the context cap or the configured throughput cap. Exactly one
+duplicate was omitted (10,215 to 8,640 bytes); unique history retained.
+A near-duplicate unequal assistant response refused instead. Separate
+historical journal-failure, stale and cancellation controls dispatched
+no fifth request. All seven cases passed, 31 scripted generation requests
+and 45 total loopback requests including startup; the original 25-case
+PTY regression also passed. No actual model call occurred.
+
+SHA-256 replay driver
+`a798b8c6710d82313c68ee0348c1a86dfe1bc69a67a04f5e641cac5bd4a30c20`,
+frozen synthetic fixture
+`9d6c7c873217dc218f51cb5e47a38e968356c00bb29400b4d79ebdecf6dbbcd9`,
+aggregate replay receipt
+`5b0b2e8552eee9d88acee5236e62a96fb97a077a2d00dab3584fecc404f1825a`,
+aggregate original PTY regression
+`3ac6f941f19493d063af66339c113dcba831aa5f1e2f9701df72d21159cd0fe2`.
+See [offline commands](../USING_FORGE.md) in the assisted terminal
+section of the user guide. No default-mode change or new qualification
+claim follows from these receipts.
 
 ## Product outcome
 
