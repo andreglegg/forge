@@ -283,6 +283,8 @@ describe("listing sessions", () => {
         committed: 1,
         finished: true,
         ok: true,
+        verification: "not-recorded",
+        validHistory: true,
       });
       expect(byId.get("run-failed")?.finished).toBe(true);
       expect(byId.get("run-failed")?.ok).toBe(false);
