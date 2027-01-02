@@ -6,6 +6,21 @@ All notable product changes are recorded here. Forge follows semantic versioning
 
 _No changes yet._
 
+## [0.3.0](https://github.com/andreglegg/forge/compare/v0.2.2...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* make local model onboarding predictable and safe ([#65](https://github.com/andreglegg/forge/issues/65)) ([2c5076b](https://github.com/andreglegg/forge/commit/2c5076b966805cb1f89058e43bd848ddfd505412))
+
+
+### Bug Fixes
+
+* complete read-only analysis and run Windows npm verifiers ([#63](https://github.com/andreglegg/forge/issues/63)) ([4721e91](https://github.com/andreglegg/forge/commit/4721e916709da92203e9510b0f113dbb43820231))
+* recover observed edit retries and reject malformed restrictive flags ([#68](https://github.com/andreglegg/forge/issues/68)) ([5e32b4f](https://github.com/andreglegg/forge/commit/5e32b4f2ac61b97428ee1511d8559dc4b7e61fae))
+* recover small-model edit formatting and enforce edit integrity ([#67](https://github.com/andreglegg/forge/issues/67)) ([077097f](https://github.com/andreglegg/forge/commit/077097f57138eaf52f481971b552937dc4a51d74))
+* resume interrupted coding sessions without replaying actions ([#66](https://github.com/andreglegg/forge/issues/66)) ([9572574](https://github.com/andreglegg/forge/commit/9572574809e528bd39ab4852802bdaa44c11d8ff))
+
 ## [0.2.2](https://github.com/andreglegg/forge/compare/v0.2.1...v0.2.2) (2026-08-28)
 
 
