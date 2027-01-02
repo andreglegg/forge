@@ -112,7 +112,6 @@ import {
 } from "./protocol.js";
 import {
   DEFAULT_PROVIDER,
-  discoverModel,
   type Message,
   type ProviderConfig,
   probeProvider,
@@ -176,6 +175,8 @@ const USAGE = [
   "Quick start:",
   "  forge doctor             check project, provider, model, and verifier",
   "  forge init               save detected project settings to forge.json",
+  "  forge init --url <base> [--model <id>]  save an explicit model endpoint (offline)",
+  "  forge doctor --catalog-only  check model discovery without generation",
   "  forge                    start interactive chat in the current directory",
   "",
   "Commands:",
@@ -391,6 +392,75 @@ function parseArgs(argv: readonly string[]): {
     else rest.push(token);
   }
   return { command, rest, options };
+}
+
+/**
+ * A malformed explicit provider, workspace or permission selection must not
+ * be treated as an omitted option (which would inherit defaults/environment).
+ * Keep the existing space-separated syntax and reject ambiguity before any
+ * repository inspection, provider discovery, or generation.
+ */
+function selectorFlagError(argv: readonly string[]): string | null {
+  const selectors = new Set(["url", "model", "profile", "api-key-env", "repo", "mode"]);
+  const seen = new Set<string>();
+  for (const [index, token] of argv.entries()) {
+    if (!token.startsWith("--")) continue;
+    const flag = token.slice(2);
+    const name = flag.split("=", 1)[0] ?? "";
+    if (!selectors.has(name)) continue;
+    if (flag !== name) return `--${name} needs a separate value (use --${name} <value>).`;
+    if (seen.has(name)) return `--${name} may only be specified once.`;
+    seen.add(name);
+    const next = argv[index + 1];
+    if (next === undefined || next.startsWith("--") || !next.trim())
+      return `--${name} needs a nonempty value.`;
+  }
+  return null;
+}
+
+/** Explicit resource limits must never be truncated or replaced by defaults. */
+function budgetFlagError(argv: readonly string[], usesProviderBudget: boolean): string | null {
+  const budgets = new Set(["context", "max-tokens", "max-turns", "temperature", "tpm"]);
+  const seen = new Set<string>();
+  const unsignedInteger = (value: string): boolean =>
+    /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value));
+  const valid = (name: string, value: string): boolean => {
+    if (name === "temperature") {
+      // Decimal (including conventional scientific notation), not Number's
+      // implicit empty/hex/binary conversions or non-finite values.
+      return (
+        /^\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(value) &&
+        Number.isFinite(Number(value)) &&
+        Number(value) >= 0 &&
+        Number(value) <= 2
+      );
+    }
+    return unsignedInteger(value) && (name !== "max-turns" || Number(value) > 0);
+  };
+  for (const [index, token] of argv.entries()) {
+    if (!token.startsWith("--")) continue;
+    const flag = token.slice(2);
+    const name = flag.split("=", 1)[0] ?? "";
+    if (!budgets.has(name)) continue;
+    if (flag !== name) return `--${name} needs a separate value (use --${name} <number>).`;
+    if (seen.has(name)) return `--${name} may only be specified once.`;
+    seen.add(name);
+    const next = argv[index + 1];
+    if (next === undefined || !valid(name, next)) {
+      const range =
+        name === "temperature"
+          ? "a decimal number from 0 to 2"
+          : name === "max-turns"
+            ? "a positive safe integer"
+            : "a nonnegative safe integer";
+      return `--${name} needs ${range}.`;
+    }
+  }
+  // A valid explicit CLI cap overrides the environment, including zero.
+  const envTpm = process.env["FORGE_TPM"];
+  if (usesProviderBudget && !seen.has("tpm") && envTpm !== undefined && !unsignedInteger(envTpm))
+    return "FORGE_TPM needs a nonnegative safe integer (0 disables the cap).";
+  return null;
 }
 
 /**
@@ -1055,6 +1125,16 @@ export async function main(
     return 0;
   }
 
+  const selectorError = selectorFlagError(argv);
+  if (selectorError !== null) {
+    io.err(selectorError);
+    return 2;
+  }
+
+  if (options["catalog-only"] !== undefined && command !== "doctor") {
+    io.err("--catalog-only is supported only by forge doctor");
+    return 2;
+  }
   // serve is stream-json by construction: its whole surface is the envelope
   // stream, so the flag is implied rather than required.
   if (command === "serve") options["stream-json"] = true;
@@ -1144,6 +1224,14 @@ export async function main(
     command === "config" ||
     command === "profiles" ||
     command === "doctor";
+  const budgetError = budgetFlagError(
+    argv,
+    !offline || command === "config" || command === "doctor",
+  );
+  if (budgetError !== null) {
+    io.err(budgetError);
+    return 2;
+  }
   const projectResult = readProjectConfig(root);
   for (const warning of projectResult.warnings) io.err(warning);
   for (const error of projectResult.errors) io.err(error);
@@ -1200,7 +1288,16 @@ export async function main(
 
   if (command === "init") {
     try {
-      const initialized = initializeProject(root);
+      for (const option of ["url", "model", "api-key-env"]) {
+        if (options[option] === true) throw new Error(`--${option} needs a value`);
+      }
+      const initialized = initializeProject(root, {
+        ...(typeof options["url"] === "string" ? { url: options["url"] } : {}),
+        ...(typeof options["model"] === "string" ? { model: options["model"] } : {}),
+        ...(typeof options["api-key-env"] === "string"
+          ? { apiKeyEnv: options["api-key-env"] }
+          : {}),
+      });
       const result = {
         created: initialized.created,
         file: path.relative(root, initialized.file) || "forge.json",
@@ -1213,6 +1310,8 @@ export async function main(
             ? `Created ${result.file}. Review and commit it with your project.`
             : `${result.file} already exists and was left unchanged.`,
         );
+        if (initialized.config.url !== undefined) io.out(`provider: ${initialized.config.url}`);
+        if (initialized.config.model !== undefined) io.out(`model: ${initialized.config.model}`);
         const commands = initialized.config.verify ?? [];
         if (commands.length > 0)
           io.out(`verify: ${commands.map((item) => item.join(" ")).join(", ")}`);
@@ -1285,12 +1384,16 @@ export async function main(
 
   if (command === "doctor") {
     const verification = project.verify ?? detectCommands(root);
-    const provider = await probeProvider(config, { completion: true });
+    if (typeof options["catalog-only"] === "string") {
+      io.err("--catalog-only takes no value");
+      return 2;
+    }
+    const provider = await probeProvider(config, { completion: options["catalog-only"] !== true });
     // Advisory cross-check of profiles against what the probe advertised.
     // Never applied automatically, never written to disk, and never placed in
     // model context; computed only when the endpoint named any models at all.
     const recommendation: ProfileRecommendation =
-      provider.models.length > 0
+      provider.models.length > 0 && provider.selectedModel !== null
         ? recommendProfile(
             {
               url: config.baseUrl,
@@ -1306,7 +1409,7 @@ export async function main(
     const nextSteps: string[] = [];
     if (projectResult.source === null) {
       nextSteps.push(
-        "Run `forge init` to create forge.json from the project settings Forge detected.",
+        "Run `forge init` to create forge.json; use --url and optionally --model to save your chosen endpoint explicitly.",
       );
     }
     if (verification.length === 0) {
@@ -1315,9 +1418,21 @@ export async function main(
       );
     }
     if (!provider.ok) {
-      if (recommendation.recommended !== null) {
+      if (provider.models.length > 1 && provider.selectedModel === null) {
+        nextSteps.push(
+          "Select one advertised model with --model <id>, or save an exact model in forge.json; no generation was attempted.",
+        );
+      } else if (recommendation.recommended !== null) {
         nextSteps.push(
           `Retry with --profile ${recommendation.recommended}, or set "profile" in forge.json.`,
+        );
+      } else if (
+        provider.models.length > 0 &&
+        config.model &&
+        !provider.models.includes(config.model)
+      ) {
+        nextSteps.push(
+          "Choose an advertised model with --model <id>, or adjust your configured model/profile; no model was silently selected.",
         );
       } else {
         nextSteps.push(
@@ -1325,6 +1440,10 @@ export async function main(
         );
       }
     }
+    if (provider.ok && options["catalog-only"] === true)
+      nextSteps.push(
+        "Catalog reachable; run forge doctor without --catalog-only before coding to check generation.",
+      );
     const result = {
       ok: provider.ok,
       version: FORGE_VERSION,
@@ -1353,9 +1472,19 @@ export async function main(
           : `✓ verifier ${verification.map((item) => item.join(" ")).join(", ")}`,
       );
       if (provider.ok) {
-        io.out(`✓ provider ${config.baseUrl} · ${provider.selectedModel}`);
+        io.out(
+          `✓ provider ${config.baseUrl} · ${provider.selectedModel} · ${provider.completionChecked ? "completion checked" : "catalog only (generation not checked)"}`,
+        );
       } else {
         io.err(`✗ provider ${config.baseUrl}: ${provider.error ?? "unhealthy"}`);
+      }
+      if (provider.models.length > 0) {
+        io.out(
+          `  models: ${provider.models.slice(0, 10).join(", ")}${provider.models.length > 10 ? ` (+${provider.models.length - 10} more; --json lists all)` : ""}`,
+        );
+      }
+      if (provider.selectedModel !== null && provider.models.includes(provider.selectedModel)) {
+        io.out(`  advertised context: ${provider.contextWindow ?? "unknown"}`);
       }
       if (selectedProfile.name !== null && !recommendation.selectedFits) {
         const mismatch = recommendation.mismatches.find(
@@ -1373,18 +1502,25 @@ export async function main(
     return result.ok ? 0 : 2;
   }
 
-  if (!config.model && !offline) {
-    // Nothing configured: ask the endpoint what it serves. A local server
-    // nearly always serves exactly one model, and naming it in config goes
-    // stale the day the server flag changes.
-    const discovered = await discoverModel(config);
-    if (discovered === null) {
+  const codingCommand =
+    command === null ||
+    command === "run" ||
+    command === "plan" ||
+    command === "serve" ||
+    command === "continue" ||
+    command === "resume";
+  // Bench and other model-backed non-coding commands still need a concrete
+  // model identity. Coding commands resolve it inside their existing preflight
+  // instead of doing a second catalog GET before emitting the stream contract.
+  if (!config.model && !offline && !codingCommand) {
+    const catalog = await probeProvider(config, { completion: false });
+    if (!catalog.ok || catalog.selectedModel === null) {
       io.err(
-        `No model reachable at ${config.baseUrl}. Is the server running? (--url or FORGE_URL to change)`,
+        `Model discovery failed at ${config.baseUrl}: ${catalog.error ?? "no model selected"}`,
       );
       return 2;
     }
-    config = { ...config, model: discovered };
+    config = { ...config, model: catalog.selectedModel };
   }
   // `auto` means text, and says why: the text surface is what removes the JSON
   // escaping that dominates a small model's truncation failures, and this
@@ -1399,13 +1535,6 @@ export async function main(
   // down so no server process group outlives the run that started it.
   let mcp: McpManager | null = null;
 
-  const codingCommand =
-    command === null ||
-    command === "run" ||
-    command === "plan" ||
-    command === "serve" ||
-    command === "continue" ||
-    command === "resume";
   if (codingCommand) {
     // First line, before anything that can fail. A client that reads a preflight
     // error as its first record still learns which contract that error is in.
@@ -1447,7 +1576,7 @@ export async function main(
       controller.signal.addEventListener("abort", () => mcp?.shutdown(), { once: true });
     }
     const provider = await probeProvider(config, { completion: true });
-    if (!provider.ok) {
+    if (!provider.ok || provider.selectedModel === null) {
       const message = `Provider preflight failed at ${config.baseUrl}: ${provider.error ?? "unhealthy endpoint"}`;
       if (options["json"] === true) {
         io.out(
@@ -1460,6 +1589,9 @@ export async function main(
       } else io.err(message);
       mcp?.shutdown();
       return 2;
+    }
+    if (!config.model) {
+      config = { ...config, model: provider.selectedModel };
     }
     // An explicit --context or a profile always wins; this only fills the gap
     // where Forge would otherwise fall back to a 3000-token reply budget and

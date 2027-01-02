@@ -25,9 +25,9 @@ export interface ProviderConfig {
 }
 
 export const DEFAULT_PROVIDER: ProviderConfig = {
-  // The user's local llama.cpp gateway. `model: ""` means "ask the endpoint":
-  // discoverModel() reads /v1/models and takes the first entry, so switching
-  // the served model (30B coder today, a 9B tomorrow) needs no forge config.
+  // A single advertised model can be discovered without a pinned id. A
+  // multi-model catalog is not a selection: its order may include non-chat
+  // models, cloud-routed models, or models the user did not intend to use.
   baseUrl: "http://127.0.0.1:8790/v1",
   model: "",
   apiKeyEnv: "FORGE_API_KEY",
@@ -36,29 +36,13 @@ export const DEFAULT_PROVIDER: ProviderConfig = {
   contextWindow: 0,
 };
 
-/**
- * Ask the endpoint what it serves.
- *
- * llama.cpp, LM Studio, vLLM and Ollama all answer /v1/models, and a local
- * server nearly always serves exactly one model -- naming it in config is a
- * detail that goes stale the day the server flag changes. Returns null rather
- * than throwing: an unreachable endpoint is reported by the first completion,
- * with a better message than a probe failure would give.
- */
+/** Return only an unambiguous, catalog-confirmed model without generating. */
 export async function discoverModel(
   config: ProviderConfig,
   fetchLike: FetchLike = globalThis.fetch,
 ): Promise<string | null> {
-  try {
-    const response = await fetchLike(`${config.baseUrl}/models`, {
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!response.ok) return null;
-    const parsed = (await response.json()) as { data?: Array<{ id?: string }> };
-    return parsed.data?.[0]?.id ?? null;
-  } catch {
-    return null;
-  }
+  const catalog = await probeProvider(config, { completion: false, fetchLike });
+  return catalog.ok ? catalog.selectedModel : null;
 }
 
 export interface ProviderProbe {
@@ -115,13 +99,37 @@ export async function probeProvider(
       };
     }
     const parsed = (await response.json()) as {
-      data?: Array<{ id?: unknown; context_length?: unknown }>;
-    };
-    const entries = parsed.data ?? [];
-    const models = entries.flatMap((item) =>
-      typeof item.id === "string" && item.id.length > 0 ? [item.id] : [],
-    );
-    const selectedModel = config.model || models[0] || null;
+      data?: Array<{ id?: unknown; context_length?: unknown } | null> | unknown;
+      error?: unknown;
+    } | null;
+    const entries =
+      parsed !== null && !parsed.error && Array.isArray(parsed.data)
+        ? (parsed.data.filter((item) => item !== null && typeof item === "object") as Array<{
+            id?: unknown;
+            context_length?: unknown;
+          }>)
+        : [];
+    const models = [
+      ...new Set(
+        entries.flatMap((item) =>
+          typeof item.id === "string" &&
+          item.id.trim() === item.id &&
+          item.id.length > 0 &&
+          ![...item.id].some((char) => {
+            const code = char.charCodeAt(0);
+            return (
+              code < 32 ||
+              (code >= 127 && code <= 159) ||
+              (code >= 0x2028 && code <= 0x202e) ||
+              (code >= 0x2066 && code <= 0x2069)
+            );
+          })
+            ? [item.id]
+            : [],
+        ),
+      ),
+    ];
+    const selectedModel = config.model || (models.length === 1 ? (models[0] ?? null) : null);
     const advertised = entries.find((item) => item.id === selectedModel)?.context_length;
     // A non-positive or non-integer value is discarded rather than repaired:
     // sizing a run from a nonsense number is worse than falling back.
@@ -137,7 +145,10 @@ export async function probeProvider(
         selectedModel: null,
         completionChecked: false,
         contextWindow,
-        error: "the endpoint advertised no usable model ids",
+        error:
+          models.length > 1
+            ? `the endpoint advertises ${models.length} models; choose an exact id with --model <id> (run forge doctor --catalog-only --json to list them). No model was selected or contacted for generation.`
+            : "the endpoint advertised no usable model ids",
       };
     }
     if (config.model && !models.includes(config.model)) {
@@ -189,6 +200,39 @@ export async function probeProvider(
         error: `HTTP ${completion.status} from ${config.baseUrl}: ${clip(await completion.text())}`,
       };
     }
+    // HTTP 200 alone is not a completion. Some local proxies return a health
+    // page or error object with 200; preserve catalogue evidence while failing.
+    let validCompletion = false;
+    try {
+      const payload = (await completion.json()) as {
+        choices?: Array<{
+          message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown };
+        }>;
+        error?: unknown;
+      };
+      validCompletion =
+        !payload.error &&
+        Array.isArray(payload.choices) &&
+        payload.choices.some((choice) => {
+          const message = choice?.message;
+          return [message?.content, message?.reasoning_content, message?.reasoning].some(
+            (value) => typeof value === "string" && value.trim().length > 0,
+          );
+        });
+    } catch {
+      /* malformed JSON response */
+    }
+    if (!validCompletion)
+      return {
+        ok: false,
+        status: completion.status,
+        models,
+        selectedModel,
+        completionChecked: true,
+        contextWindow,
+        error:
+          "endpoint returned HTTP 200 without a usable completion; check server runtime and model",
+      };
     return {
       ok: true,
       status: completion.status,
