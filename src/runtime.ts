@@ -22,6 +22,7 @@
  */
 
 import type { CompactionReport } from "./compaction.js";
+import { editDiagnostic } from "./edit-diagnostics.js";
 import type { ActionProposal } from "./protocol.js";
 import { describeProposal, mutates } from "./protocol.js";
 import { MAX_REPOSITORY_READ_CHARS } from "./repository.js";
@@ -501,11 +502,15 @@ class LoopGuard {
   }
 
   /** Record only a read the tool actually completed successfully. */
-  recordReadSuccess(proposal: ActionProposal, workspace: Workspace): void {
+  recordReadSuccess(
+    proposal: ActionProposal,
+    workspace: Workspace,
+    revisionBefore: string | null,
+  ): void {
     if (proposal.kind !== "call" || proposal.tool !== "read") return;
     const target = String(proposal.arguments["path"] ?? "");
     const revision = workspace.revision(target);
-    if (revision === null) return;
+    if (revision === null || revision !== revisionBefore) return;
     const revisionKey = `${target}@${revision}`;
     const start = proposal.arguments["start"];
     const end = proposal.arguments["end"];
@@ -530,9 +535,15 @@ class LoopGuard {
    * an older revision does not count: the model must have seen every byte it is
    * about to replace.
    */
-  hasReadCurrent(target: string, workspace: Workspace): boolean {
+  readCurrentRevision(target: string, workspace: Workspace): string | null {
     const revision = workspace.revision(target);
-    return revision !== null && this.completeReadRevisions.has(`${target}@${revision}`);
+    return revision !== null && this.completeReadRevisions.has(`${target}@${revision}`)
+      ? revision
+      : null;
+  }
+
+  hasReadCurrent(target: string, workspace: Workspace): boolean {
+    return this.readCurrentRevision(target, workspace) !== null;
   }
 
   recordFailure(proposal: ActionProposal, reason = ""): void {
@@ -718,6 +729,17 @@ export class Run {
     // anchor did not exist. The reads are run, the mutations are deferred with
     // that reason, and the next turn writes the anchor from real content.
     const looksFirst = turn.proposals.some((proposal) => !mutates(proposal));
+    // Freeze the evidence before this reply's reads run. A repeated read may
+    // accompany an ordinary anchored edit only if the model already saw the
+    // entire file in an earlier turn, at the exact current revision.
+    const priorReads = new Map<string, string>();
+    if (looksFirst) {
+      for (const proposal of turn.proposals) {
+        if (proposal.kind !== "edit" || proposal.create || proposal.rewrite) continue;
+        const revision = this.guard.readCurrentRevision(proposal.path, this.effects.workspace);
+        if (revision !== null) priorReads.set(proposal.path, revision);
+      }
+    }
     const results: ActionResult[] = [];
     let sawObservation = false;
     let failedThisTurn = false;
@@ -737,7 +759,15 @@ export class Run {
         continue;
       }
 
-      if (looksFirst && sawObservation && mutates(proposal)) {
+      const priorRevision =
+        proposal.kind === "edit" && !proposal.create && !proposal.rewrite && !committedThisTurn
+          ? priorReads.get(proposal.path)
+          : undefined;
+      const priorReadStillCurrent =
+        priorRevision !== undefined &&
+        proposal.kind === "edit" &&
+        this.effects.workspace.revision(proposal.path) === priorRevision;
+      if (looksFirst && sawObservation && mutates(proposal) && !priorReadStillCurrent) {
         // Deferring this edit costs the model its only look at the file, so
         // the re-read it will almost certainly ask for next is unblocked here.
         // Without that, the two guards deadlock: this one refuses the edit for
@@ -805,6 +835,18 @@ export class Run {
       ) {
         try {
           preview = this.previewMutation(proposal);
+          if (
+            looksFirst &&
+            sawObservation &&
+            priorReadStillCurrent &&
+            preview.baseRevision !== priorRevision
+          ) {
+            throw new Error(
+              "The file changed after your earlier full read. Read the current file before editing.",
+            );
+          }
+          const diagnostic = editDiagnostic(preview);
+          if (diagnostic !== null) throw new Error(diagnostic);
         } catch (error) {
           // A mutation that cannot be previewed cannot be approved. The reason
           // goes back to the model, which is how it corrects the target -- and
@@ -893,12 +935,16 @@ export class Run {
         this.report(results, { id, ok: true, output: mutationResult(preview) });
         continue;
       }
+      const revisionBeforeRead =
+        proposal.kind === "call" && proposal.tool === "read"
+          ? this.effects.workspace.revision(String(proposal.arguments["path"] ?? ""))
+          : null;
       const result = await this.effects.runTool(proposal);
       if (!result.ok) {
         this.guard.recordFailure(proposal, result.output);
         failedThisTurn = true;
       } else {
-        this.guard.recordReadSuccess(proposal, this.effects.workspace);
+        this.guard.recordReadSuccess(proposal, this.effects.workspace, revisionBeforeRead);
         sawObservation = true;
       }
       this.report(results, { id, ok: result.ok, output: result.output });

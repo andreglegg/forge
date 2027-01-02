@@ -373,6 +373,11 @@ export function resolvePermissionMode(
   options: Readonly<Record<string, string | boolean>>,
   command = "",
 ): PermissionMode {
+  for (const alias of ["plan", "read-only"]) {
+    if (options[alias] !== undefined && options[alias] !== true) {
+      throw new Error(`--${alias} is a standalone flag and does not take a value.`);
+    }
+  }
   const aliases = [
     options["plan"] === true || command === "plan" ? "plan" : null,
     options["read-only"] === true ? "read-only" : null,

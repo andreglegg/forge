@@ -362,6 +362,23 @@ describe("explicit setup option validation", () => {
           expect(calls).toBe(0);
         }
       }
+      for (const alias of ["plan", "read-only"]) {
+        for (const flags of [
+          [`--${alias}=true`],
+          [`--${alias}=false`],
+          [`--${alias}=`],
+          [`--${alias}`, "false"],
+          [`--${alias}`, ""],
+          [`--${alias}`, " "],
+          [`--${alias}`, `--${alias}`],
+        ]) {
+          calls = 0;
+          const result = await cli(["doctor", ...flags], root);
+          expect(result.code, flags.join(" ")).toBe(2);
+          expect(result.err).toContain(`--${alias}`);
+          expect(calls).toBe(0);
+        }
+      }
       const duplicate = await cli(["doctor", "--model", "first", "--model", "fallback"], root);
       expect(duplicate.code).toBe(2);
       expect(duplicate.err).toContain("--model");

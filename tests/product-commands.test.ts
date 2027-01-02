@@ -539,6 +539,9 @@ describe("permission modes", () => {
     expect(resolvePermissionMode({ mode: "read-only" })).toBe("read-only");
     expect(resolvePermissionMode({}, "plan")).toBe("plan");
     expect(resolvePermissionMode({ plan: true })).toBe("plan");
+    expect(resolvePermissionMode({ "read-only": true })).toBe("read-only");
+    expect(() => resolvePermissionMode({ "read-only": "false" })).toThrow(/standalone/);
+    expect(() => resolvePermissionMode({ plan: false })).toThrow(/standalone/);
   });
 
   test("rejects conflicting and unknown modes", () => {
