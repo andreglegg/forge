@@ -28,8 +28,11 @@ forge
 
 `init` saves only your explicit endpoint/model/environment-variable name plus
 detected verifier; it never connects or overwrites an existing file. For a
-catalogue-only check (no generation), use `forge doctor --catalog-only`. For
-other local servers, pass their OpenAI-compatible `/v1` endpoint.
+catalogue-only check (no generation), use `forge doctor --catalog-only`. If the
+server lists multiple models, choose one by its exact advertised ID with
+`--model <id>` or save it in the project config/profile. Forge will not generate
+with an arbitrary first model. For other local servers, pass their
+OpenAI-compatible `/v1` endpoint.
 
 From this repository:
 

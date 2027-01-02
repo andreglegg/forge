@@ -117,7 +117,6 @@ import {
 } from "./protocol.js";
 import {
   DEFAULT_PROVIDER,
-  discoverModel,
   type Message,
   type ProviderConfig,
   probeProvider,
@@ -1673,7 +1672,7 @@ export async function main(
     // Never applied automatically, never written to disk, and never placed in
     // model context; computed only when the endpoint named any models at all.
     const recommendation: ProfileRecommendation =
-      provider.models.length > 0
+      provider.models.length > 0 && provider.selectedModel !== null
         ? recommendProfile(
             {
               url: config.baseUrl,
@@ -1698,7 +1697,11 @@ export async function main(
       );
     }
     if (!provider.ok) {
-      if (recommendation.recommended !== null) {
+      if (provider.models.length > 1 && provider.selectedModel === null) {
+        nextSteps.push(
+          "Select one advertised model with --model <id>, or save an exact model in forge.json; no generation was attempted.",
+        );
+      } else if (recommendation.recommended !== null) {
         nextSteps.push(
           `Retry with --profile ${recommendation.recommended}, or set "profile" in forge.json.`,
         );
@@ -1778,18 +1781,25 @@ export async function main(
     return result.ok ? 0 : 2;
   }
 
-  if (!config.model && !offline) {
-    // Nothing configured: ask the endpoint what it serves. A local server
-    // nearly always serves exactly one model, and naming it in config goes
-    // stale the day the server flag changes.
-    const discovered = await discoverModel(config);
-    if (discovered === null) {
+  const codingCommand =
+    command === null ||
+    command === "run" ||
+    command === "plan" ||
+    command === "serve" ||
+    command === "continue" ||
+    command === "resume";
+  // Bench and other model-backed non-coding commands still need a concrete
+  // model identity. Coding commands resolve it inside their existing preflight
+  // instead of doing a second catalog GET before emitting the stream contract.
+  if (!config.model && !offline && !codingCommand) {
+    const catalog = await probeProvider(config, { completion: false });
+    if (!catalog.ok || catalog.selectedModel === null) {
       io.err(
-        `No model reachable at ${config.baseUrl}. Is the server running? (--url or FORGE_URL to change)`,
+        `Model discovery failed at ${config.baseUrl}: ${catalog.error ?? "no model selected"}`,
       );
       return 2;
     }
-    config = { ...config, model: discovered };
+    config = { ...config, model: catalog.selectedModel };
   }
   // `auto` means text, and says why: the text surface is what removes the JSON
   // escaping that dominates a small model's truncation failures, and this
@@ -1804,13 +1814,6 @@ export async function main(
   // down so no server process group outlives the run that started it.
   let mcp: McpManager | null = null;
 
-  const codingCommand =
-    command === null ||
-    command === "run" ||
-    command === "plan" ||
-    command === "serve" ||
-    command === "continue" ||
-    command === "resume";
   if (codingCommand) {
     // First line, before anything that can fail. A client that reads a preflight
     // error as its first record still learns which contract that error is in.
@@ -1855,7 +1858,7 @@ export async function main(
       completion: true,
       ...(assistRequested ? { noRetry: true, signal: controller.signal } : {}),
     });
-    if (!provider.ok) {
+    if (!provider.ok || provider.selectedModel === null) {
       const message = `Provider preflight failed at ${config.baseUrl}: ${provider.error ?? "unhealthy endpoint"}`;
       if (options["json"] === true) {
         io.out(
@@ -1868,6 +1871,9 @@ export async function main(
       } else io.err(message);
       mcp?.shutdown();
       return 2;
+    }
+    if (!config.model) {
+      config = { ...config, model: provider.selectedModel };
     }
     // An explicit --context or a profile always wins; this only fills the gap
     // where Forge would otherwise fall back to a 3000-token reply budget and

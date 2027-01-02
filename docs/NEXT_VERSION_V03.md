@@ -972,3 +972,28 @@ model coding accuracy. The existing interaction and evaluation research
 motivates clear observed state and actionable recovery; it does not prove
 this specific change improves model outcomes. Next model-specific packet
 must select a fresh task and independently verify requirement coverage.
+
+### Predictable first-run model selection (2027-01-02)
+
+The ordinary installed-style CLI reproduced an onboarding problem on a
+trusted loopback catalog advertising an embedding-only ID before a coder.
+Catalog-only doctor silently selected the first ID, ordinary doctor attempted
+a completion against it, and ordinary streaming run sent two model-list GETs
+then the same incorrect health request. This is a product selection failure,
+not evidence of weak coding-model accuracy. Ollama documents the
+[model-list API](https://docs.ollama.com/api/openai-models) and
+[cloud model identifiers](https://docs.ollama.com/api/openai-retrieve-model);
+OpenRouter documents a large, changing catalog with
+[model capability and price metadata](https://www.openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties).
+Catalog order is therefore not evidence of intended cost or chat competence.
+
+With no explicit model ID, auto-select exactly one distinct usable ID, or
+return a catalog-confirmed setup error with the available IDs and selection
+hint, without any generation request. The coding preflight also owns this
+selection rather than doing an earlier duplicate catalog request; streaming
+errors retain the existing contract-first shape. Explicit CLI, environment,
+project and profile selection remain authoritative. Catalog-only doctor is
+read-only, exit 2 on ambiguous selection, and lists IDs even when selection
+is incomplete. No endpoint scanning, migration, model downloading, cloud
+fallback, or pricing guarantee is added. This change does not qualify a new
+model or replace independent verification of actual coding tasks.

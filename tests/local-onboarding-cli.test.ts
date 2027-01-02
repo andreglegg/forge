@@ -204,3 +204,128 @@ describe("local model first-run onboarding", () => {
     }
   });
 });
+
+describe("multi-model onboarding through ordinary CLI", () => {
+  test("catalog is actionable, all ambiguous runs stop before generation or edits, explicit model works, single model auto-discovers once", async () => {
+    const root = await repo();
+    let catalog = [
+      { id: "embedding-only", context_length: 4096 },
+      { id: "coder:7b", context_length: 8192 },
+    ];
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      if (req.method === "GET" && req.url === "/v1/models") {
+        requests.push("GET");
+        res
+          .writeHead(200, { "content-type": "application/json" })
+          .end(JSON.stringify({ data: catalog }));
+        return;
+      }
+      if (req.method === "POST" && req.url === "/v1/chat/completions") {
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk) => chunks.push(chunk));
+        req.on("end", () => {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          requests.push(`POST:${body.model}:${body.stream === true ? "stream" : "health"}`);
+          if (body.model !== "coder:7b") {
+            res.writeHead(400).end();
+            return;
+          }
+          if (body.stream !== true) {
+            res
+              .writeHead(200, { "content-type": "application/json" })
+              .end(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+            return;
+          }
+          const content =
+            readFileSync(path.join(root, "note.txt"), "utf8") === "old\n"
+              ? "EDIT note.txt\n<<<<<<< SEARCH\nold\n=======\nnew\n>>>>>>> REPLACE\n"
+              : "DONE note updated\n";
+          res
+            .writeHead(200, { "content-type": "text/event-stream" })
+            .end(
+              `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\ndata: [DONE]\n\n`,
+            );
+        });
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (typeof address !== "object" || address === null) throw Error("no port");
+    const url = `http://127.0.0.1:${address.port}/v1`;
+    vi.stubEnv("FORGE_MODEL", undefined);
+    try {
+      expect((await cli(["init", "--url", url], root)).code).toBe(0);
+      const before = readFileSync(path.join(root, "forge.json"), "utf8");
+      expect(requests).toEqual([]);
+      for (const args of [
+        ["doctor", "--catalog-only"],
+        ["doctor"],
+        ["run", "Change note.txt from old to new.", "--yes"],
+      ]) {
+        requests.length = 0;
+        const result = await cli(args, root);
+        expect(result.code, result.err + result.out).toBe(2);
+        expect(JSON.parse(result.out).provider).toMatchObject({
+          status: 200,
+          selectedModel: null,
+          completionChecked: false,
+          models: ["embedding-only", "coder:7b"],
+          error: expect.stringContaining("--model <id>"),
+        });
+        expect(requests).toEqual(["GET"]);
+        expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("old\n");
+      }
+      for (const args of [
+        ["run", "Change note.txt from old to new.", "--yes", "--stream-json"],
+        ["serve"],
+      ]) {
+        const lines: string[] = [];
+        requests.length = 0;
+        const code = await main([...args, "--repo", root], {
+          out: (line) => lines.push(line),
+          err: () => undefined,
+        });
+        expect(code).toBe(2);
+        expect(lines.map((line) => JSON.parse(line).type)).toEqual(["contract", "error"]);
+        expect(JSON.parse(lines[1] ?? "{}").provider).toMatchObject({
+          selectedModel: null,
+          completionChecked: false,
+        });
+        expect(requests).toEqual(["GET"]);
+      }
+      requests.length = 0;
+      const explicit = await cli(
+        ["run", "Change note.txt from old to new.", "--yes", "--model", "coder:7b"],
+        root,
+      );
+      expect(explicit.code, explicit.err + explicit.out).toBe(0);
+      expect(requests).toEqual([
+        "GET",
+        "POST:coder:7b:health",
+        "POST:coder:7b:stream",
+        "POST:coder:7b:stream",
+      ]);
+      expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("new\n");
+      writeFileSync(path.join(root, "note.txt"), "old\n");
+      catalog = [{ id: "coder:7b", context_length: 8192 }];
+      requests.length = 0;
+      const single = await cli(["run", "Change note.txt from old to new.", "--yes"], root);
+      expect(single.code, single.err + single.out).toBe(0);
+      expect(requests).toEqual([
+        "GET",
+        "POST:coder:7b:health",
+        "POST:coder:7b:stream",
+        "POST:coder:7b:stream",
+      ]);
+      expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("new\n");
+      expect(readFileSync(path.join(root, "forge.json"), "utf8")).toBe(before);
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
+});

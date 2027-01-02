@@ -136,3 +136,103 @@ describe("provider health probing", () => {
     expect(result.error).toMatch(/missing-model.*not advertised/i);
   });
 });
+
+describe("unambiguous model discovery", () => {
+  const config = {
+    baseUrl: "http://127.0.0.1:11434/v1",
+    model: "",
+    apiKeyEnv: "FORGE_TEST_KEY",
+    temperature: 0.1,
+    maxTokens: 0,
+    contextWindow: 0,
+  };
+
+  test.each([false, true])("multiple models never generate (completion=%s)", async (completion) => {
+    const requests: string[] = [];
+    const fetchLike: FetchLike = async (_input, init) => {
+      requests.push(init?.method ?? "GET");
+      return new Response(JSON.stringify({ data: [{ id: "embed" }, { id: "coder:7b" }] }));
+    };
+    const result = await probeProvider(config, { completion, fetchLike });
+    expect(result).toMatchObject({
+      ok: false,
+      status: 200,
+      models: ["embed", "coder:7b"],
+      selectedModel: null,
+      completionChecked: false,
+      contextWindow: null,
+      error: expect.stringContaining("--model <id>"),
+    });
+    expect(requests).toEqual(["GET"]);
+  });
+
+  test("a single distinct usable id is auto-selected; catalog order is not authority", async () => {
+    const result = await probeProvider(config, {
+      fetchLike: queuedFetch([
+        new Response(
+          JSON.stringify({
+            data: [
+              null,
+              { id: "" },
+              { id: 123 },
+              { id: "  " },
+              { id: "coder:7b", context_length: 8192 },
+              { id: "coder:7b" },
+            ],
+          }),
+        ),
+      ]),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      models: ["coder:7b"],
+      selectedModel: "coder:7b",
+      contextWindow: 8192,
+      completionChecked: false,
+    });
+  });
+
+  test.each([null, { data: "not an array" }, { data: [{ id: "coder" }], error: "catalog error" }])(
+    "malformed and error catalogs cannot select a model (%j)",
+    async (payload) => {
+      const result = await probeProvider(config, {
+        completion: true,
+        fetchLike: queuedFetch([new Response(JSON.stringify(payload))]),
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        models: [],
+        selectedModel: null,
+        completionChecked: false,
+      });
+    },
+  );
+
+  test("explicit selection preserves its own context and only generates with that exact id", async () => {
+    const posts: unknown[] = [];
+    const fetchLike: FetchLike = async (_input, init) => {
+      if (init?.method !== "POST")
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "embed", context_length: 4096 },
+              { id: "coder:7b", context_length: 16384 },
+            ],
+          }),
+        );
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ choices: [{ message: { content: "OK" } }] }));
+    };
+    const result = await probeProvider(
+      { ...config, model: "coder:7b" },
+      { completion: true, fetchLike },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      selectedModel: "coder:7b",
+      contextWindow: 16384,
+      completionChecked: true,
+    });
+    expect(posts).toEqual([expect.objectContaining({ model: "coder:7b", max_tokens: 1 })]);
+  });
+});

@@ -37,8 +37,16 @@ forge                        # uses the saved endpoint
 ```
 
 LM Studio and llama.cpp can use their own configured port in the same command.
-Omit `--model` to use endpoint discovery, or pass an exact advertised ID to
-pin it. Set `--api-key-env NAME` only if the server needs a credential; never
+Omit `--model` to auto-select only when the endpoint advertises exactly
+one distinct usable model ID. If several models are available (including
+local and potentially cloud-routed models), Forge stops with a list and a
+model-selection hint rather than calling the first one. `forge doctor --catalog-only --json`
+still returns the entire usable ID list with no generation; exit 2 means
+a model must be selected before coding. Explicitly choose one with
+`forge doctor --model <id>`, then pin it in a new `forge.json` or an existing
+profile, or pass that option on every run. A loopback endpoint alone does
+not prove a model runs locally; check its model and runtime configuration.
+Set `--api-key-env NAME` only if the server needs a credential; never
 pass the secret itself. Init is offline and only saves explicit flags (not
 inherited environment variables, default model names, or keys). Existing
 `forge.json` files are not overwritten; conflicting init settings return an
