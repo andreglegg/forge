@@ -126,14 +126,7 @@ import {
   useColor,
   useTruecolor,
 } from "./render.js";
-import {
-  formatReport,
-  loadTraces,
-  resumeTranscript,
-  score,
-  TRACES_SUBDIRECTORY,
-  traceFileFor,
-} from "./replay.js";
+import { formatReport, loadTraces, score, TRACES_SUBDIRECTORY, traceFileFor } from "./replay.js";
 import {
   globRepository,
   indexRepository,
@@ -147,7 +140,7 @@ import { RetryBudget, stopNotice } from "./retry.js";
 import { decidePromotionRisk, type PatchRisk, scanPatchRisks } from "./risk.js";
 import { type ActionResult, ApprovalPolicy, Run, type RunEvent, replay } from "./runtime.js";
 import { type RunChannel, type ServeInput, serve } from "./server.js";
-import { newSessionId, SessionStore } from "./session.js";
+import { newSessionId, recordedVerification, SessionStore, sessionRecovery } from "./session.js";
 import { summarize, TurnMeter, type TurnUsage } from "./usage.js";
 import { detectCommands, formatForModel, type VerificationReport, verify } from "./verify.js";
 import { FORGE_VERSION } from "./version.js";
@@ -975,24 +968,26 @@ function makeRunEffects(
   };
 }
 
-async function restoredSession(
+function restoredSession(
   root: string,
   requestedId: string | undefined,
-): Promise<{ id: string; messages: Message[]; turns: number } | { error: string }> {
+): { id: string; messages: Message[]; turns: number; notice: string } | { error: string } {
   const store = new SessionStore(root);
   const id = requestedId || store.list()[0]?.id;
   if (id === undefined) return { error: "nothing recorded here to resume" };
   const journal = store.load(id);
   if (journal === null) return { error: `no such session: ${id}` };
-  const turns = [];
-  for await (const record of loadTraces(path.join(root, TRACES_SUBDIRECTORY, `${id}.jsonl`))) {
-    turns.push(record);
-  }
-  const observations = journal
-    .all()
-    .filter((event) => event.type === "action.finished")
-    .map((event) => (event.type === "action.finished" ? event.output : ""));
-  return { id, messages: resumeTranscript(turns, observations), turns: turns.length };
+  const recovery = sessionRecovery(journal);
+  if (recovery === null)
+    return {
+      error: `session ${id} contains mixed or invalid request history; inspect with forge show instead`,
+    };
+  return {
+    id,
+    messages: [{ role: "user", content: recovery.context }],
+    turns: recovery.turns,
+    notice: recovery.notice,
+  };
 }
 
 /**
@@ -1662,7 +1657,17 @@ export async function main(
       return 0;
     }
     for (const entry of found.slice(0, 20)) {
-      const state = entry.finished ? (entry.ok ? "ok" : "failed") : "unfinished";
+      const state = !entry.validHistory
+        ? "mixed history"
+        : entry.verification === "pending"
+          ? "verification interrupted"
+          : entry.finished
+            ? entry.ok
+              ? entry.verification === "passed"
+                ? "verified"
+                : "reported complete"
+              : "failed"
+            : "unfinished";
       io.out(
         `${entry.id}  ${String(entry.committed).padStart(2)} committed  ${state.padEnd(10)} ${entry.task.slice(0, 60)}`,
       );
@@ -1690,10 +1695,18 @@ export async function main(
     }
     const state = replay(journal);
     io.out("");
+    const recovery = sessionRecovery(journal);
+    const verification = recordedVerification(journal);
     io.out(
-      `${state.committed.length} path(s) changed · ${state.turn} turns · ${state.done ? (state.ok ? "ok" : "failed") : "unfinished"}`,
+      `${state.committed.length} path(s) changed · ${state.turn} turns · ${recovery?.notice ?? "mixed or invalid request history"}`,
     );
-    return state.ok ? 0 : 1;
+    return recovery !== null &&
+      state.ok &&
+      state.pendingApproval === null &&
+      verification !== "pending" &&
+      verification !== "failed"
+      ? 0
+      : 1;
   }
   if (command === "bench") {
     const suite = path.resolve(rest[0] ?? path.join(root, "bench"));
@@ -2926,22 +2939,20 @@ async function interactive(
   ];
   const tty = process.stdout.isTTY === true;
   const sessions = new SessionStore(workspace.root);
-  const sessionId = newSessionId();
-  const tracePath = traceFileFor(workspace.root, sessionId);
   // A configured verify list beats detection: the user knows which command
   // means "this project is working" and the guess does not.
   let commands = project.verify ?? detectCommands(workspace.root);
   let lastReceipt: ContextReceipt | null = null;
   let resumeNotice: string | null = null;
   if (initialResume !== null) {
-    const restored = await restoredSession(workspace.root, initialResume.id);
+    const restored = restoredSession(workspace.root, initialResume.id);
     if ("error" in restored) {
       rl.close();
       io.err(restored.error);
       return 2;
     }
     transcript.push(...restored.messages);
-    resumeNotice = `resumed ${restored.id}: ${restored.turns} turns of history`;
+    resumeNotice = `resumed ${restored.id}: ${restored.turns} recorded turns; ${restored.notice}`;
   }
 
   io.out("");
@@ -2995,7 +3006,7 @@ async function interactive(
       }
       if (input.startsWith("/resume")) {
         const wanted = input.slice("/resume".length).trim() || undefined;
-        const restored = await restoredSession(workspace.root, wanted);
+        const restored = restoredSession(workspace.root, wanted);
         if ("error" in restored) {
           io.out(`  ${restored.error}`);
           continue;
@@ -3003,7 +3014,7 @@ async function interactive(
         // Appended to the live transcript rather than replacing it, so a
         // resume adds history instead of discarding whatever was said first.
         transcript.push(...restored.messages);
-        io.out(`  resumed ${restored.id}: ${restored.turns} turns of history`);
+        io.out(`  resumed ${restored.id}: ${restored.turns} recorded turns; ${restored.notice}`);
         continue;
       }
       if (input === "/replay") {
@@ -3039,6 +3050,10 @@ async function interactive(
         continue;
       }
 
+      // A Run owns one request and one immutable journal/trace pair. The
+      // in-memory chat can span requests, but their sequence numbers cannot.
+      const sessionId = newSessionId();
+      const tracePath = traceFileFor(workspace.root, sessionId);
       const context = await taskContext(
         workspace,
         input,

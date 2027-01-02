@@ -177,7 +177,7 @@ forge run "<task>" --yes --isolate --promote
                                # verify, conflict-check, then apply the patch
 forge plan "<task>"            # read/search and return a plan; no effects
 forge run "<question>" --read-only
-forge continue [id]            # reopen interactive chat with retained history
+forge continue [id]            # reopen a recorded request, without replaying actions
 forge doctor                   # provider/model/verifier health
 forge init                     # create forge.json from detected checks
 forge config --json            # resolved project/profile/provider settings
@@ -187,6 +187,20 @@ forge sessions                 # what has been run here
 forge show <id>                # replay a recorded session
 forge undo [id]                # put back what a session changed
 ```
+
+Each interactive user request has its own session journal and trace, even
+when several requests were made in one live chat. Use `forge sessions` to find
+its ID, then `forge continue <id>` or `/resume <id>` to recover that request's
+task, recorded mutation paths, action outcomes and verification state. A live
+chat retains its current conversation in memory; a reopened session is a
+bounded historical recovery summary, not a full transcript. It deliberately
+omits raw model output, approval previews, command arguments and tool output.
+It never executes a recorded action, carries forward an approval, or starts
+verification by itself. An interrupted action's outcome may be unknown and a
+historical verification pass is not a new pass. Inspect current files, provide
+a new instruction, and grant any new required approvals. Mixed legacy journals
+remain available for `forge show` but are not resumed as if they represented a
+single request.
 
 Useful in-chat: `/context` (what went into the last prompt, and what just
 missed), `/verify` (the verification command it detected), `/replay`,

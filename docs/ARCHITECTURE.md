@@ -79,9 +79,9 @@ This isolates repository mutations, not processes.
 
 ## Persistence and recovery
 
-Every turn is recorded under `.forge/traces/`. Session journals are crash-tolerant append-only JSONL with final atomic repair. The CLI can list, show, resume into an interactive transcript, and safely undo committed text and filesystem mutations when current entry state still matches the session record.
+Every turn is recorded under `.forge/traces/`. Session journals are crash-tolerant append-only JSONL with final atomic repair. Each interactive request has its own journal and trace. The CLI can list, show, recover request-level history, and safely undo committed text and filesystem mutations when current entry state still matches the session record.
 
-Current sessions restore observable transcript and tool evidence. They do not resume a provider request that was in flight when the process stopped.
+Recovery uses durable task, action-outcome, committed-path and verification facts; it never replays recorded actions, reinstates approvals, or forwards raw traces, previews, command arguments or tool output. An interrupted action remains unknown until checked. A prior reported completion without a verification result is not a newly verified success. It does not restore a full chat transcript or resume a provider request that was in flight when the process stopped.
 
 ## Commands and process execution
 
