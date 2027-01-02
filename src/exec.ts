@@ -157,12 +157,49 @@ export function commandEnvironment(
   return env;
 }
 
+/**
+ * Windows ships npm as npm.cmd, which Node cannot spawn directly without a
+ * shell. Resolve the bundled npm JavaScript entry point next to the current
+ * trusted Node executable instead. Do not consult the candidate working
+ * directory, PATH shims, npm_execpath, or a shell fallback.
+ */
+export function resolveHostExecutable(
+  command: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+  nodeExecutable: string = process.execPath,
+  isFile: (file: string) => boolean = (file) => {
+    try {
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  },
+):
+  | { readonly ok: true; readonly command: readonly string[] }
+  | { readonly ok: false; readonly output: string } {
+  if (platform !== "win32" || !["npm", "npm.cmd"].includes(command[0]?.toLowerCase() ?? ""))
+    return { ok: true, command };
+  const npmCli = path.win32.join(
+    path.win32.dirname(nodeExecutable),
+    "node_modules",
+    "npm",
+    "bin",
+    "npm-cli.js",
+  );
+  if (!path.win32.isAbsolute(nodeExecutable) || !isFile(npmCli))
+    return {
+      ok: false,
+      output:
+        "Cannot locate npm-cli.js next to the current Node executable. Install Node with bundled npm or configure the verifier with an explicit Node/npm CLI path; Forge does not use a shell fallback.",
+    };
+  return { ok: true, command: [nodeExecutable, npmCli, ...command.slice(1)] };
+}
+
 export async function execBounded(
   command: readonly string[],
   options: ExecOptions,
 ): Promise<ExecResult> {
-  const executable = command[0];
-  if (executable === undefined) {
+  if (command.length === 0 || command[0] === undefined) {
     return { code: null, output: "empty command", timedOut: false, seconds: 0 };
   }
   // AbortSignal does not replay its event to listeners registered after it has
@@ -176,6 +213,11 @@ export async function execBounded(
       seconds: 0,
     };
   }
+  const resolved = resolveHostExecutable(command);
+  if (!resolved.ok) return { code: null, output: resolved.output, timedOut: false, seconds: 0 };
+  const executable = resolved.command[0];
+  if (executable === undefined)
+    return { code: null, output: "empty command", timedOut: false, seconds: 0 };
   const timeoutSeconds = options.timeoutSeconds ?? 120;
   const limit = options.maxOutputChars ?? 16000;
   const started = Date.now();
@@ -185,7 +227,7 @@ export async function execBounded(
 
   try {
     return await new Promise<ExecResult>((resolve, reject) => {
-      const child = spawn(executable, [...command.slice(1)], {
+      const child = spawn(executable, [...resolved.command.slice(1)], {
         cwd: options.cwd,
         env: { ...commandEnvironment(), ...(options.extraEnv ?? {}) },
         shell: false,

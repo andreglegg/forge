@@ -1,9 +1,14 @@
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { commandEnvironment, execBounded, resolveCommandInvocation } from "../src/exec.js";
+import {
+  commandEnvironment,
+  execBounded,
+  resolveCommandInvocation,
+  resolveHostExecutable,
+} from "../src/exec.js";
 
 describe("command environment", () => {
   test("retains non-secret Java toolchain configuration", () => {
@@ -86,6 +91,79 @@ describe("run command normalization", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+describe("Windows npm execution without a shell", () => {
+  const node = String.raw`C:\Program Files\nodejs\node.exe`;
+  const npm = String.raw`C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js`;
+  test("uses the bundled npm CLI through trusted Node; arguments remain literal", () => {
+    const visited: string[] = [];
+    const resolved = resolveHostExecutable(
+      ["npm", "test", "--", "$(do not execute)"],
+      "win32",
+      node,
+      (file) => {
+        visited.push(file);
+        return file === npm;
+      },
+    );
+    expect(visited).toEqual([npm]);
+    expect(resolved).toEqual({ ok: true, command: [node, npm, "test", "--", "$(do not execute)"] });
+    expect(resolveHostExecutable(["npm.cmd", "test"], "win32", node, () => true)).toEqual({
+      ok: true,
+      command: [node, npm, "test"],
+    });
+  });
+  test("does not use a candidate shim, PATH, or shell if bundled CLI is absent", () => {
+    expect(resolveHostExecutable(["npm", "test"], "win32", node, () => false)).toMatchObject({
+      ok: false,
+      output: expect.stringContaining("does not use a shell fallback"),
+    });
+  });
+  test("keeps non-Windows npm and non-npm commands unchanged", () => {
+    const unexpected = () => {
+      throw new Error("unexpected file lookup");
+    };
+    expect(resolveHostExecutable(["npm", "test"], "linux", node, unexpected)).toEqual({
+      ok: true,
+      command: ["npm", "test"],
+    });
+    expect(resolveHostExecutable(["node", "--test"], "win32", node, unexpected)).toEqual({
+      ok: true,
+      command: ["node", "--test"],
+    });
+    expect(
+      resolveHostExecutable([String.raw`C:\candidate\npm.cmd`, "test"], "win32", node, unexpected),
+    ).toEqual({ ok: true, command: [String.raw`C:\candidate\npm.cmd`, "test"] });
+  });
+});
+
+describe("installed npm verifier", () => {
+  test("runs an actual npm test script and returns its exit status without shell fallback", async () => {
+    const dir = realpathSync(await mkdtemp(path.join(tmpdir(), "exec-npm-")));
+    try {
+      await writeFile(
+        path.join(dir, "package.json"),
+        JSON.stringify({
+          private: true,
+          scripts: { test: "node verify.cjs" },
+        }),
+      );
+      await writeFile(path.join(dir, "verify.cjs"), 'console.log("FORGE_NPM_FIXTURE_OK");');
+      const passed = await execBounded(["npm", "test"], { cwd: dir, timeoutSeconds: 30 });
+      expect(passed.code, passed.output).toBe(0);
+      expect(passed.output).toContain("FORGE_NPM_FIXTURE_OK");
+      await writeFile(
+        path.join(dir, "verify.cjs"),
+        'console.error("FORGE_NPM_FIXTURE_FAIL");process.exit(7);',
+      );
+      const failed = await execBounded(["npm", "test"], { cwd: dir, timeoutSeconds: 30 });
+      expect(failed.code, failed.output).toBe(7);
+      expect(failed.output).toContain("FORGE_NPM_FIXTURE_FAIL");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 45_000);
 });
 
 describe("execBounded cancellation", () => {
