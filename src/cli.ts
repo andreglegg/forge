@@ -423,6 +423,30 @@ function parseArgs(argv: readonly string[]): {
 }
 
 /**
+ * A malformed explicit provider, workspace or permission selection must not
+ * be treated as an omitted option (which would inherit defaults/environment).
+ * Keep the existing space-separated syntax and reject ambiguity before any
+ * repository inspection, provider discovery, or generation.
+ */
+function selectorFlagError(argv: readonly string[]): string | null {
+  const selectors = new Set(["url", "model", "profile", "api-key-env", "repo", "mode"]);
+  const seen = new Set<string>();
+  for (const [index, token] of argv.entries()) {
+    if (!token.startsWith("--")) continue;
+    const flag = token.slice(2);
+    const name = flag.split("=", 1)[0] ?? "";
+    if (!selectors.has(name)) continue;
+    if (flag !== name) return `--${name} needs a separate value (use --${name} <value>).`;
+    if (seen.has(name)) return `--${name} may only be specified once.`;
+    seen.add(name);
+    const next = argv[index + 1];
+    if (next === undefined || next.startsWith("--") || !next.trim())
+      return `--${name} needs a nonempty value.`;
+  }
+  return null;
+}
+
+/**
  * The stable half of the prompt: the protocol and the rules, and nothing that
  * depends on the task.
  *
@@ -1260,6 +1284,12 @@ export async function main(
   if (command === "contract") {
     io.out(JSON.stringify(contractHeader().contract, null, 2));
     return 0;
+  }
+
+  const selectorError = selectorFlagError(argv);
+  if (selectorError !== null) {
+    io.err(selectorError);
+    return 2;
   }
 
   if (command === "worklist") return worklistPreviewCommand(argv, rest, options, io);

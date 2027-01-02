@@ -329,3 +329,72 @@ describe("multi-model onboarding through ordinary CLI", () => {
     }
   }, 30000);
 });
+
+describe("explicit setup option validation", () => {
+  test("malformed provider and scope selectors never fall back or reach the endpoint", async () => {
+    const root = await repo();
+    let calls = 0;
+    const server = createServer((req, res) => {
+      calls++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        req.method === "GET"
+          ? JSON.stringify({ data: [{ id: "fallback" }] })
+          : JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (typeof address !== "object" || address === null) throw Error("no port");
+    vi.stubEnv("FORGE_URL", `http://127.0.0.1:${address.port}/v1`);
+    vi.stubEnv("FORGE_MODEL", "fallback");
+    try {
+      for (const selector of ["url", "model", "profile", "api-key-env", "mode"]) {
+        for (const flags of [
+          [`--${selector}`],
+          [`--${selector}`, " "],
+          [`--${selector}=explicit`],
+        ]) {
+          calls = 0;
+          const result = await cli(["doctor", ...flags], root);
+          expect(result.code, flags.join(" ")).toBe(2);
+          expect(result.err).toContain(`--${selector}`);
+          expect(calls).toBe(0);
+        }
+      }
+      const duplicate = await cli(["doctor", "--model", "first", "--model", "fallback"], root);
+      expect(duplicate.code).toBe(2);
+      expect(duplicate.err).toContain("--model");
+      expect(calls).toBe(0);
+      for (const args of [
+        ["run", "Change note.txt from old to new.", "--yes", "--model"],
+        ["serve", "--url"],
+        ["plan", "Inspect note.txt", "--profile"],
+        ["run", "Change note.txt from old to new.", "--mode=read-only"],
+      ]) {
+        calls = 0;
+        const result = await cli(args, root);
+        expect(result.code, args.join(" ")).toBe(2);
+        expect(result.err).toMatch(/--(model|url|profile|mode)/);
+        expect(calls).toBe(0);
+      }
+      const messages: string[] = [];
+      expect(
+        await main(["config", "--repo"], {
+          out: (s) => messages.push(s),
+          err: (s) => messages.push(s),
+        }),
+      ).toBe(2);
+      expect(messages.join("\n")).toContain("--repo");
+      expect(
+        await main(["config", "--repo=missing"], { out: () => undefined, err: () => undefined }),
+      ).toBe(2);
+      expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("old\n");
+      expect(existsSync(path.join(root, "forge.json"))).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

@@ -46,6 +46,11 @@ a model must be selected before coding. Explicitly choose one with
 `forge doctor --model <id>`, then pin it in a new `forge.json` or an existing
 profile, or pass that option on every run. A loopback endpoint alone does
 not prove a model runs locally; check its model and runtime configuration.
+Use separate values (for example, `--model coder:7b`, not
+`--model=coder:7b`). Explicit provider, profile, repository and mode selection
+options require a nonblank value and may only appear once. Invalid selection
+syntax exits 2 before provider discovery or generation rather than inheriting
+an unintended endpoint, model, repository or permission mode.
 Set `--api-key-env NAME` only if the server needs a credential; never
 pass the secret itself. Init is offline and only saves explicit flags (not
 inherited environment variables, default model names, or keys). Existing
