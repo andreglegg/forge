@@ -2486,7 +2486,7 @@ async function headless(
         // Checked before the gate runs, not after: a suite that was green
         // before the run is still green after a run that did nothing, so
         // verification here would cost a full suite and settle nothing.
-        if (run.snapshot().committed.length === 0 && commands.length > 0) {
+        if (mode === "workspace" && run.snapshot().committed.length === 0 && commands.length > 0) {
           if (unchangedCompletions === 0) {
             unchangedCompletions += 1;
             run.reopen("completion reported with nothing committed");
@@ -2664,6 +2664,9 @@ async function headless(
     contract: EVENT_CONTRACT_VERSION,
     session: sessionId,
     mode,
+    ...(mode === "workspace"
+      ? {}
+      : { verification: { status: "not-run", reason: "analysis-only mode" } }),
     usage: { ...usage, actions },
     state: run.snapshot(),
     impact,
@@ -2712,6 +2715,8 @@ async function headless(
   else if (asJson) {
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
+    if (finalCode === 0 && mode !== "workspace")
+      io.out(`${mode} mode: analysis complete; code verification not run`);
     io.out(
       `${usage.turns} ${usage.turns === 1 ? "turn" : "turns"} · ${usage.chars} chars · ${usage.seconds.toFixed(1)}s · ${usage.charsPerSecond.toFixed(0)} ch/s · session ${sessionId}`,
     );
@@ -2969,7 +2974,11 @@ async function interactive(
           transcript.push({ role: "assistant", content: result.text });
           if (result.stalled) break;
           if (result.finished) {
-            if (run.snapshot().committed.length === 0 && commands.length > 0) {
+            if (
+              mode === "workspace" &&
+              run.snapshot().committed.length === 0 &&
+              commands.length > 0
+            ) {
               if (unchangedCompletions === 0) {
                 unchangedCompletions += 1;
                 run.reopen("completion reported with nothing committed");
@@ -3000,7 +3009,11 @@ async function interactive(
                     backend,
                   )
                 : { objection: null, report: null };
-            if (outcome.objection === null) break;
+            if (outcome.objection === null) {
+              if (mode !== "workspace")
+                io.out(`  ${mode} mode: analysis complete; code verification not run`);
+              break;
+            }
             const decision = outcome.report === null ? null : retries.record(outcome.report);
             if (decision?.action === "stop") {
               // The user is present, so the run stops here and hands the
