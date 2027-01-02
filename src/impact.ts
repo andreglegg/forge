@@ -154,7 +154,7 @@ export function planChangeImpact(
           "  These paths are absent from the current repository index, usually because they were deleted or moved away.",
         ]),
     "Planning only: candidate tests are evidence for iteration; the configured authoritative completion gate remains mandatory.",
-    `Analysis: static relative TypeScript/JavaScript dependency closure; package imports, path aliases, and dynamic dispatch are not resolved.`,
+    `Analysis: static relative TypeScript/JavaScript and bounded explicit TypeScript tsconfig paths dependency closure; package exports, inherited configs and dynamic dispatch are not resolved. Ambiguous alias targets are omitted.`,
     `Scan: ${graph.scannedFiles}/${graph.candidateFiles} supported files.`,
     ...(truncated ? ["[impact analysis truncated at the configured safety limit]"] : []),
   ].join("\n");

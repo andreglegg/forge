@@ -227,19 +227,10 @@ export function formatReport(report: ReplayReport): string {
 }
 
 /**
- * Rebuild the conversation of a recorded session.
- *
- * The journal holds decisions, not dialogue -- deliberately, because bodies of
- * model text in it would make every metadata read cost a checkout. The traces
- * hold the dialogue. So a resume reads both: the assistant turns come from the
- * trace's `raw`, and what the tools said back comes from the journal's
- * `action.finished` events, interleaved in sequence.
- *
- * Faithful rather than exact, and worth saying which. The reconstruction
- * produces the same *content* the model saw, not necessarily the same bytes:
- * the observations are re-joined from recorded results rather than replayed
- * verbatim. That is enough to continue a conversation and not enough to claim
- * a byte-identical replay, so it is not claimed.
+ * Legacy trace interleaving helper. It cannot establish causal ownership of
+ * action results, and raw traces may contain unsubmitted actions. New CLI
+ * recovery uses the durable request journal instead (sessionRecovery).
+ * @deprecated For historical trace consumers only, not action recovery.
  */
 export function resumeTranscript(
   turns: readonly TraceRecord[],

@@ -45,7 +45,7 @@ The workspace refuses implicit overwrite, repository-root or metadata mutation, 
 
 The same module powers one-level `LIST`, deep `GLOB`, regex `GREP`, literal `SEARCH`, and exact ranged `READ` operations. Search skips binary files and files above 2 MiB; reads return at most 16,000 characters with an explicit continuation range. All paths pass through canonical repository containment.
 
-`src/relationships.ts` builds a bounded static graph for relative TypeScript and JavaScript imports, export-from declarations, `require`, and string-literal dynamic imports. It resolves exact files, common source extensions, TypeScript `.js` specifiers, and directory indexes. `RELATED <path>` reports the nearest package manifest, direct dependencies, inbound dependents, and nearby tests. One graph scan considers at most 10,000 supported source files and 512 KiB per file. Package imports, TypeScript path aliases, and package exports are deliberately not inferred.
+`src/relationships.ts` builds a bounded static graph for relative TypeScript and JavaScript imports, export-from declarations, `require`, and string-literal dynamic imports. It resolves exact files, common source extensions, TypeScript `.js` specifiers, and directory indexes. `RELATED <path>` reports the nearest package manifest, direct dependencies, inbound dependents, and nearby tests. One graph scan considers at most 10,000 supported source files and 512 KiB per file. `src/ts-paths.ts` adds a bounded TypeScript AST-literal import resolver for explicit exact or single-wildcard paths in a nearest indexed, non-inherited tsconfig, shared by relationship graph, impact and one-hop named task context. It accepts only a unique direct indexed regular source file, refuses unsafe/ambiguous/unsupported candidates, and never scans external packages. Oversized/unsupported configs are omitted; specifier/probe bounds are reported as limited where reached. Package exports, inherited configs, project references and runtime resolution are not inferred.
 
 `src/symbols.ts` uses a separately pinned TypeScript 5.9 compiler API while Forge itself remains compiled with TypeScript 7. `SYMBOL <name>` reports exact declarations, `REFERENCES <name>` reports bounded syntax occurrences, and `CALLERS <name>` uses the TypeScript checker to resolve direct calls and constructor calls across relative-import aliases and lexical scopes. Results include exact source ranges and revisions and share the 10,000-file/512-KiB bounds. Dynamic dispatch, reflection, package/path aliases, inferred runtime targets, and untyped calls are not inferred.
 
@@ -79,9 +79,9 @@ This isolates repository mutations, not processes.
 
 ## Persistence and recovery
 
-Every turn is recorded under `.forge/traces/`. Session journals are crash-tolerant append-only JSONL with final atomic repair. The CLI can list, show, resume into an interactive transcript, and safely undo committed text and filesystem mutations when current entry state still matches the session record.
+Every turn is recorded under `.forge/traces/`. Session journals are crash-tolerant append-only JSONL with final atomic repair. Each interactive request has its own journal and trace. The CLI can list, show, recover request-level history, and safely undo committed text and filesystem mutations when current entry state still matches the session record.
 
-Current sessions restore observable transcript and tool evidence. They do not resume a provider request that was in flight when the process stopped.
+Recovery uses durable task, action-outcome, committed-path and verification facts; it never replays recorded actions, reinstates approvals, or forwards raw traces, previews, command arguments or tool output. An interrupted action remains unknown until checked. A prior reported completion without a verification result is not a newly verified success. It does not restore a full chat transcript or resume a provider request that was in flight when the process stopped.
 
 ## Commands and process execution
 

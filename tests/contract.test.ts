@@ -54,7 +54,8 @@ describe("the contract header", () => {
   test("names the extension audit that 1.3 added", () => {
     // Additive minor: two new event types bracketing every extension
     // subprocess crossing. Envelopes and requests are unchanged.
-    expect(EVENT_CONTRACT_VERSION).toBe("1.3");
+    expect(EVENT_CONTRACT_VERSION).toBe("1.4");
+    expect(EVENT_TYPES).toContain("assisted.audit");
     expect(EVENT_TYPES).toContain("extension.invoked");
     expect(EVENT_TYPES).toContain("extension.resolved");
   });

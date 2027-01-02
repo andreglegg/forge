@@ -20,10 +20,19 @@ Forge requires Node.js 22.12 or newer. From npm:
 ```sh
 npm install --global @aglegg/forge-harness
 cd /path/to/your/project
+# Start your local model server first; the example is Ollama
+forge init --url http://127.0.0.1:11434/v1
 forge doctor
-forge init
 forge
 ```
+
+`init` saves only your explicit endpoint/model/environment-variable name plus
+detected verifier; it never connects or overwrites an existing file. For a
+catalogue-only check (no generation), use `forge doctor --catalog-only`. If the
+server lists multiple models, choose one by its exact advertised ID with
+`--model <id>` or save it in the project config/profile. Forge will not generate
+with an arbitrary first model. For other local servers, pass their
+OpenAI-compatible `/v1` endpoint.
 
 From this repository:
 
@@ -133,7 +142,7 @@ forge init                create an idempotent forge.json
 forge config --json       resolved configuration
 forge profiles            list named local-model profiles
 forge update              force an npm update check for global installs
-forge continue [id]       reopen interactive chat with retained history
+forge continue [id]       recover recorded request facts; no action replay
 forge replay              score the decoder on everything recorded here
 forge sessions            what has been run here
 forge show <id>           replay a recorded session
@@ -358,7 +367,7 @@ existing file; large files must be changed with anchored edits. The index is
 capped at 50,000 entries.
 
 Relationship and symbol scans are bounded to 10,000 supported source files and 512 KiB per
-file. Module relationships resolve relative imports, export-from declarations, `require`, string-literal dynamic imports, common source extensions, TypeScript `.js` specifiers, and directory indexes. `CALLERS` resolves direct checker-visible calls and constructor calls, but not dynamic dispatch, reflection, package/path aliases, inferred runtime targets, or untyped calls.
+file. Module relationships resolve relative imports, export-from declarations, `require`, string-literal dynamic imports, common source extensions, TypeScript `.js` specifiers, and directory indexes. Explicit, bounded TypeScript `tsconfig.json` paths also feed the same dependency/impact graph and named one-hop task context when a unique indexed source file resolves. `CALLERS` resolves direct checker-visible calls and constructor calls, but not dynamic dispatch, reflection, package/path aliases, inferred runtime targets, or untyped calls.
 
 Generated dependency/build/cache directories, common credential files,
 `.docs`, and `.meta` are excluded from ordinary context. Exercise specifications

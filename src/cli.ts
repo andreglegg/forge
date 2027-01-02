@@ -25,6 +25,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { AssistedPromptCapacityError, assistedPromptByteLimit } from "./assisted-context.js";
+import { AssistedRun, validateAssistedConfig, validateAssistedPrompt } from "./assisted-run.js";
 import {
   describeBackend,
   type ExecutionBackend,
@@ -41,6 +43,7 @@ import {
   runSuite,
   runTrials,
 } from "./bench.js";
+import { CheckedWorklist, worklistTurnBudget } from "./checked-worklist.js";
 import { NativeCodec, TextCodec } from "./codecs.js";
 import { compactTranscript, compactTranscriptReported } from "./compaction.js";
 import {
@@ -69,6 +72,7 @@ import {
   publishPullRequest,
   pullRequestTitle,
 } from "./github.js";
+import { GuidedEditing, guidedCompletion } from "./guided-edit.js";
 import { formatHookFailure, type HookReport, runProjectHooks } from "./hooks.js";
 import { projectInstructionItems, projectSkillItems } from "./instructions.js";
 import {
@@ -82,6 +86,7 @@ import {
 } from "./isolation.js";
 import { McpManager } from "./mcp.js";
 import { streamNative } from "./native.js";
+import { probeNativeCapability } from "./native-probe.js";
 import {
   load as loadObject,
   loadBytes as loadObjectBytes,
@@ -112,29 +117,25 @@ import {
 } from "./protocol.js";
 import {
   DEFAULT_PROVIDER,
-  discoverModel,
   type Message,
   type ProviderConfig,
   probeProvider,
+  replyBudget,
   streamCompletion,
 } from "./provider.js";
-import { relatedRepository, resolveRelativeModuleDependencies } from "./relationships.js";
+import { AnchorRecoveryWorklist } from "./recovery-worklist.js";
+import { createRepositoryModuleResolver, relatedRepository } from "./relationships.js";
 import {
   approvalChoice,
   banner,
   renderHeadless,
   renderInteractive,
+  renderReviewedOutcome,
+  renderWorkspaceOutcome,
   useColor,
   useTruecolor,
 } from "./render.js";
-import {
-  formatReport,
-  loadTraces,
-  resumeTranscript,
-  score,
-  TRACES_SUBDIRECTORY,
-  traceFileFor,
-} from "./replay.js";
+import { formatReport, loadTraces, score, TRACES_SUBDIRECTORY, traceFileFor } from "./replay.js";
 import {
   globRepository,
   indexRepository,
@@ -148,10 +149,17 @@ import { RetryBudget, stopNotice } from "./retry.js";
 import { decidePromotionRisk, type PatchRisk, scanPatchRisks } from "./risk.js";
 import { type ActionResult, ApprovalPolicy, Run, type RunEvent, replay } from "./runtime.js";
 import { type RunChannel, type ServeInput, serve } from "./server.js";
-import { newSessionId, SessionStore } from "./session.js";
+import {
+  assistedCompletion,
+  newSessionId,
+  recordedVerification,
+  SessionStore,
+  sessionRecovery,
+} from "./session.js";
 import { summarize, TurnMeter, type TurnUsage } from "./usage.js";
 import { detectCommands, formatForModel, type VerificationReport, verify } from "./verify.js";
 import { FORGE_VERSION } from "./version.js";
+import { worklistPreviewCommand } from "./worklist-preview.js";
 import {
   type EntryType,
   resolveInside,
@@ -176,11 +184,19 @@ const USAGE = [
   "Quick start:",
   "  forge doctor             check project, provider, model, and verifier",
   "  forge init               save detected project settings to forge.json",
+  "  forge init --url <base> [--model <id>]  save an explicit model endpoint (offline)",
+  "  forge doctor --catalog-only  check model discovery without generation",
+  "  forge doctor --native-probe  explicitly test native decoding (one model request; chosen paid endpoint may charge)",
   "  forge                    start interactive chat in the current directory",
   "",
   "Commands:",
   "  forge run <task>         one shot, exits 0 on success",
+  "  forge run <task> --worklist <json>  opt-in reviewed existing-file scope; no resume",
+  "  --guided-edit  one short exact source-card action per reviewed text turn",
+  "  --assist --assist-seconds <n>  terminal corrections within one reviewed text run",
   "  forge plan <task>        inspect and produce a plan without effects",
+  "  forge worklist prepare <task> --draft <json> [--out <root.json>]  offline manifest preview",
+  "  forge worklist validate <task> --manifest <json>  offline review; never execute",
   "  forge serve              serve runs over stdio: NDJSON requests in, envelopes out",
   "  forge continue [id]      reopen interactive chat with retained history",
   "  forge resume [id]        alias for continue",
@@ -356,6 +372,19 @@ export function transcriptBudgetChars(
   return Math.min(modelBudget, rateBudget);
 }
 
+function assistedBudget(config: ProviderConfig): number {
+  const output = replyBudget(config);
+  const rate = config.tokensPerMinute ?? 0;
+  return Math.max(
+    0,
+    Math.min(
+      transcriptBudgetChars(config),
+      config.contextWindow - output - 512,
+      rate > 0 ? rate - output - Math.max(256, Math.ceil(rate * 0.1)) : Infinity,
+    ),
+  );
+}
+
 export function taskContextBudgetChars(config: ProviderConfig, fixedChars = 0): number {
   const available = transcriptBudgetChars(config) - Math.max(0, fixedChars) - 1_000;
   return Math.max(2_000, Math.min(24_000, available));
@@ -394,6 +423,75 @@ function parseArgs(argv: readonly string[]): {
 }
 
 /**
+ * A malformed explicit provider, workspace or permission selection must not
+ * be treated as an omitted option (which would inherit defaults/environment).
+ * Keep the existing space-separated syntax and reject ambiguity before any
+ * repository inspection, provider discovery, or generation.
+ */
+function selectorFlagError(argv: readonly string[]): string | null {
+  const selectors = new Set(["url", "model", "profile", "api-key-env", "repo", "mode"]);
+  const seen = new Set<string>();
+  for (const [index, token] of argv.entries()) {
+    if (!token.startsWith("--")) continue;
+    const flag = token.slice(2);
+    const name = flag.split("=", 1)[0] ?? "";
+    if (!selectors.has(name)) continue;
+    if (flag !== name) return `--${name} needs a separate value (use --${name} <value>).`;
+    if (seen.has(name)) return `--${name} may only be specified once.`;
+    seen.add(name);
+    const next = argv[index + 1];
+    if (next === undefined || next.startsWith("--") || !next.trim())
+      return `--${name} needs a nonempty value.`;
+  }
+  return null;
+}
+
+/** Explicit resource limits must never be truncated or replaced by defaults. */
+function budgetFlagError(argv: readonly string[], usesProviderBudget: boolean): string | null {
+  const budgets = new Set(["context", "max-tokens", "max-turns", "temperature", "tpm"]);
+  const seen = new Set<string>();
+  const unsignedInteger = (value: string): boolean =>
+    /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value));
+  const valid = (name: string, value: string): boolean => {
+    if (name === "temperature") {
+      // Decimal (including conventional scientific notation), not Number's
+      // implicit empty/hex/binary conversions or non-finite values.
+      return (
+        /^\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(value) &&
+        Number.isFinite(Number(value)) &&
+        Number(value) >= 0 &&
+        Number(value) <= 2
+      );
+    }
+    return unsignedInteger(value) && (name !== "max-turns" || Number(value) > 0);
+  };
+  for (const [index, token] of argv.entries()) {
+    if (!token.startsWith("--")) continue;
+    const flag = token.slice(2);
+    const name = flag.split("=", 1)[0] ?? "";
+    if (!budgets.has(name)) continue;
+    if (flag !== name) return `--${name} needs a separate value (use --${name} <number>).`;
+    if (seen.has(name)) return `--${name} may only be specified once.`;
+    seen.add(name);
+    const next = argv[index + 1];
+    if (next === undefined || !valid(name, next)) {
+      const range =
+        name === "temperature"
+          ? "a decimal number from 0 to 2"
+          : name === "max-turns"
+            ? "a positive safe integer"
+            : "a nonnegative safe integer";
+      return `--${name} needs ${range}.`;
+    }
+  }
+  // A valid explicit CLI cap overrides the environment, including zero.
+  const envTpm = process.env["FORGE_TPM"];
+  if (usesProviderBudget && !seen.has("tpm") && envTpm !== undefined && !unsignedInteger(envTpm))
+    return "FORGE_TPM needs a nonnegative safe integer (0 disables the cap).";
+  return null;
+}
+
+/**
  * The stable half of the prompt: the protocol and the rules, and nothing that
  * depends on the task.
  *
@@ -407,6 +505,7 @@ export function systemPrompt(
   batchActions = false,
   mode: PermissionMode = "workspace",
   mcpTools: readonly McpToolSummary[] | null = null,
+  worklist = false,
 ): string {
   return [
     "You are a careful coding agent working inside a single repository.",
@@ -431,10 +530,16 @@ export function systemPrompt(
         ]
       : ["- One small edit per reply. Large replies get truncated and are wasted."]),
     "- Never invent file contents. If you have not read it, read it.",
-    "- Before editing a non-stub implementation, run the narrowest relevant test",
-    "  once. If it already passes, preserve the working code.",
-    "- A missing test runner or dependency is setup failure, not a failing test.",
-    "  Set up the repository and rerun the test before editing implementation code.",
+    ...(worklist
+      ? [
+          "- Reviewed worklist: no command proposals; only exact owner edits and the ordinary configured completion checks.",
+        ]
+      : [
+          "- Before editing a non-stub implementation, run the narrowest relevant test",
+          "  once. If it already passes, preserve the working code.",
+          "- A missing test runner or dependency is setup failure, not a failing test.",
+          "  Set up the repository and rerun the test before editing implementation code.",
+        ]),
     // Underspecified requests are where a small model does the most damage,
     // and it does it confidently. Asked to "make it better", the 30B added two
     // functions nobody mentioned, a default export, and edits to package.json.
@@ -560,7 +665,7 @@ export async function taskContext(
     .sort((left, right) => right.score - left.score || left.id.localeCompare(right.id));
   const inlineBudget = Math.floor(budgetChars * 0.7);
   let inlined = 0;
-  const inlinedPaths = new Set<string>();
+  const inlinedPaths = new Map<string, string>();
 
   // "the tests fail — find and fix the bug" names no file, so a lexical scorer
   // gives every candidate zero and nothing is inlined — the model is handed a
@@ -592,7 +697,7 @@ export async function taskContext(
       return item;
     }
     inlined += contents.length;
-    inlinedPaths.add(relative);
+    inlinedPaths.set(relative, contents);
     return {
       ...item,
       kind: "file" as const,
@@ -603,11 +708,14 @@ export async function taskContext(
 
   // Pull in what the inlined files import, before the listing, so a dependency
   // competes for budget on its own merit rather than as an afterthought.
-  const alreadyInlined = new Set(inlinedPaths);
+  const alreadyInlined = new Set(inlinedPaths.keys());
+  const resolve = createRepositoryModuleResolver(workspace.root, index);
   const followed: ContextItem[] = [];
   for (const item of items) {
-    if (item.kind !== "file" || item.path === undefined || !inlinedPaths.has(item.path)) continue;
-    for (const candidate of resolveRelativeModuleDependencies(index, item.path, item.text)) {
+    if (item.kind !== "file" || item.path === undefined) continue;
+    const source = inlinedPaths.get(item.path);
+    if (source === undefined) continue;
+    for (const candidate of resolve(item.path, source)) {
       if (alreadyInlined.has(candidate)) continue;
       let contents: string;
       try {
@@ -905,24 +1013,31 @@ function makeRunEffects(
   };
 }
 
-async function restoredSession(
+function restoredSession(
   root: string,
   requestedId: string | undefined,
-): Promise<{ id: string; messages: Message[]; turns: number } | { error: string }> {
+): { id: string; messages: Message[]; turns: number; notice: string } | { error: string } {
   const store = new SessionStore(root);
   const id = requestedId || store.list()[0]?.id;
   if (id === undefined) return { error: "nothing recorded here to resume" };
   const journal = store.load(id);
   if (journal === null) return { error: `no such session: ${id}` };
-  const turns = [];
-  for await (const record of loadTraces(path.join(root, TRACES_SUBDIRECTORY, `${id}.jsonl`))) {
-    turns.push(record);
-  }
-  const observations = journal
-    .all()
-    .filter((event) => event.type === "action.finished")
-    .map((event) => (event.type === "action.finished" ? event.output : ""));
-  return { id, messages: resumeTranscript(turns, observations), turns: turns.length };
+  if (journal.all().some((event) => event.type === "run.started" && event.worklist !== undefined))
+    return {
+      error:
+        "Worklist execution cannot resume; inspect the historical receipt with forge show. A new reviewed task is required.",
+    };
+  const recovery = sessionRecovery(journal);
+  if (recovery === null)
+    return {
+      error: `session ${id} contains mixed or invalid request history; inspect with forge show instead`,
+    };
+  return {
+    id,
+    messages: [{ role: "user", content: recovery.context }],
+    turns: recovery.turns,
+    notice: recovery.notice,
+  };
 }
 
 /**
@@ -941,6 +1056,11 @@ async function oneTurn(
   tracePath: string | null,
   native: boolean,
   batchActions: boolean,
+  guided?: GuidedEditing,
+  assisted?: AssistedRun,
+  originalTask?: string,
+  assistedCurrent?: () => boolean,
+  assistedOwnerCurrent?: (path: string, revision: string) => boolean,
 ): Promise<{
   text: string;
   final: string | null;
@@ -959,12 +1079,89 @@ async function oneTurn(
   // nothing below this line can tell which ran.
   let raw = "";
   let turn: TurnIntent;
-  const compaction = compactTranscriptReported(messages, transcriptBudgetChars(config));
-  const requestMessages = compaction.messages;
+  const compaction =
+    guided === undefined
+      ? compactTranscriptReported(
+          messages,
+          assisted === undefined ? transcriptBudgetChars(config) : assistedBudget(config),
+        )
+      : { messages: guided.messages(), report: null };
+  let requestMessages = compaction.messages;
   // Recorded only when the transcript was actually altered, so a turn that fit
   // its budget stays silent in the journal.
-  if (compaction.report !== null) run.recordCompaction(compaction.report);
-  if (native) {
+  if (assisted === undefined && compaction.report !== null) run.recordCompaction(compaction.report);
+  let guidedDecoded: ReturnType<GuidedEditing["decode"]> | undefined;
+  if (guided !== undefined) {
+    raw = await guidedCompletion(config, requestMessages, signal);
+    onDelta(raw);
+    guidedDecoded = guided.decode(raw);
+    turn = guidedDecoded.turn;
+  } else if (assisted !== undefined) {
+    const validate = (candidate: readonly Message[]) =>
+      validateAssistedPrompt(config, candidate, originalTask ?? "", assisted.currentNote);
+    try {
+      validate(requestMessages);
+      if (compaction.report !== null) run.recordCompaction(compaction.report);
+    } catch (error) {
+      const refuseOriginal = (): never => {
+        if (compaction.report !== null) run.recordCompaction(compaction.report);
+        throw error;
+      };
+      // Only the existing byte/throughput admission refusal can enter this
+      // fallback; no provider request has been issued or budget renewed.
+      if (
+        !(error instanceof AssistedPromptCapacityError) ||
+        !assisted.active() ||
+        assistedCurrent?.() !== true ||
+        assistedOwnerCurrent === undefined
+      )
+        return refuseOriginal();
+      const reduced = assisted.failedHistory.reduce(
+        messages,
+        requestMessages,
+        run.journal.all(),
+        assisted.attempts,
+        run.snapshot().turn,
+        error.reason,
+        assistedPromptByteLimit(config),
+        assistedOwnerCurrent,
+        validate,
+      );
+      if (
+        reduced === null ||
+        !assisted.active() ||
+        assistedCurrent?.() !== true ||
+        run.snapshot().pendingApproval !== null ||
+        run.snapshot().done
+      )
+        return refuseOriginal();
+      const seq = run.recordAssisted(reduced.audit);
+      if (
+        !(await assisted.waitPersisted(seq)) ||
+        !assisted.active() ||
+        assistedCurrent?.() !== true
+      )
+        throw new Error("Assisted context reduction was not persisted or became stale.");
+      requestMessages = reduced.messages;
+    }
+    if (!assisted.active() || assisted.attempts >= assisted.maxTurns)
+      throw new Error("Assisted run exhausted or cancelled.");
+    const seq = run.recordAssisted({ kind: "attempt", attempt: ++assisted.attempts });
+    if (
+      !(await assisted.waitPersisted(seq)) ||
+      !assisted.active() ||
+      assistedCurrent?.() !== true ||
+      !assisted.active()
+    )
+      throw new Error("Assisted attempt not persisted, cancelled or stale.");
+    raw = await guidedCompletion(config, requestMessages, signal);
+    if (!assisted.active()) throw new Error("Assisted run cancelled before processing response.");
+    onDelta(raw);
+    const codec = new TextCodec();
+    codec.feed(raw);
+    turn = codec.finish();
+    assisted.currentNote = null;
+  } else if (native) {
     const codec = new NativeCodec();
     for await (const delta of streamNative(config, requestMessages, { signal })) {
       if (delta.text) {
@@ -1004,7 +1201,7 @@ async function oneTurn(
     try {
       appendFileSync(
         target,
-        `${JSON.stringify({ raw, proposals: turn.proposals, decodedProposalCount, droppedProposalCount: bounded.dropped, repairs: turn.repairs, final: turn.final })}\n`,
+        `${JSON.stringify({ raw, proposals: turn.proposals, decodedProposalCount, droppedProposalCount: bounded.dropped, repairs: turn.repairs, final: turn.final, ...(guided === undefined ? {} : { guided: true }) })}\n`,
         "utf8",
       );
     } catch {
@@ -1013,6 +1210,8 @@ async function oneTurn(
     }
   }
   const outcome = await run.submit({ ...turn, repairs: turn.repairs });
+  if (guided !== undefined && guidedDecoded !== undefined)
+    guided.settle(guidedDecoded, outcome.results);
   // The transcript gets the *canonical* rendering, not `raw`. See renderTurn.
   return {
     text: renderTurn(turn),
@@ -1020,7 +1219,7 @@ async function oneTurn(
     results: outcome.results,
     finished: outcome.finished,
     stalled: outcome.stalled === true,
-    guardNotice: bounded.notice,
+    guardNotice: guidedDecoded?.notice ?? bounded.notice,
     committedMutation: outcome.results.some(
       (result) =>
         result.ok &&
@@ -1040,6 +1239,83 @@ export async function main(
   input: ServeInput = process.stdin,
 ): Promise<number> {
   const { command, rest, options } = parseArgs(argv);
+  const assistRequested = argv.some((token) => /^--assist(?:-seconds)?(?:=|$)/.test(token));
+  if (assistRequested) {
+    const allowed = new Set([
+      "assist",
+      "assist-seconds",
+      "worklist",
+      "repo",
+      "url",
+      "model",
+      "profile",
+      "context",
+      "max-tokens",
+      "max-turns",
+      "temperature",
+      "tpm",
+      "api-key-env",
+    ]);
+    const flags = argv.filter((token) => token.startsWith("--"));
+    if (
+      command !== "run" ||
+      options["assist"] !== true ||
+      process.stdin.isTTY !== true ||
+      process.stdout.isTTY !== true ||
+      typeof options["worklist"] !== "string" ||
+      new Set(flags).size !== flags.length ||
+      flags.some((flag) => !allowed.has(flag.slice(2))) ||
+      Object.entries(options).some(([name, value]) =>
+        name === "assist" ? value !== true : typeof value !== "string" || !value.trim(),
+      ) ||
+      ["assist-seconds", "context", "max-tokens", "max-turns"].some(
+        (name) => options[name] !== undefined && !/^[1-9][0-9]{0,8}$/.test(String(options[name])),
+      ) ||
+      Number(options["assist-seconds"] ?? 600) > 1800
+    ) {
+      io.err(
+        "Assisted run requires an explicit reviewed text worklist in a real terminal, supported flags, and wall budget 1–1800 seconds; no --yes or JSON.",
+      );
+      return 2;
+    }
+  }
+  const nativeProbeRequested = argv.some(
+    (token) => token === "--native-probe" || token.startsWith("--native-probe="),
+  );
+  if (nativeProbeRequested) {
+    const allowedValues = [
+      "repo",
+      "profile",
+      "url",
+      "model",
+      "api-key-env",
+      "context",
+      "max-tokens",
+    ];
+    const flags = argv.filter((token) => token.startsWith("--"));
+    if (
+      command !== "doctor" ||
+      options["native-probe"] !== true ||
+      rest.length !== 0 ||
+      new Set(flags).size !== flags.length ||
+      Object.entries(options).some(([name, value]) =>
+        name === "native-probe" || name === "json"
+          ? value !== true
+          : !allowedValues.includes(name) || typeof value !== "string" || !value.trim(),
+      ) ||
+      ["context", "max-tokens"].some(
+        (name) => options[name] !== undefined && !/^[1-9][0-9]{0,8}$/.test(String(options[name])),
+      ) ||
+      (options["api-key-env"] !== undefined &&
+        !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(options["api-key-env"])))
+    ) {
+      io.err(
+        "--native-probe requires forge doctor, no task or catalog-only flag, and only explicit endpoint/model/profile and optional context/token settings.",
+      );
+      return 2;
+    }
+  }
+
   if (options["version"] === true || command === "version") {
     io.out(FORGE_VERSION);
     return 0;
@@ -1055,6 +1331,18 @@ export async function main(
     return 0;
   }
 
+  const selectorError = selectorFlagError(argv);
+  if (selectorError !== null) {
+    io.err(selectorError);
+    return 2;
+  }
+
+  if (command === "worklist") return worklistPreviewCommand(argv, rest, options, io);
+
+  if (options["catalog-only"] !== undefined && command !== "doctor") {
+    io.err("--catalog-only is supported only by forge doctor");
+    return 2;
+  }
   // serve is stream-json by construction: its whole surface is the envelope
   // stream, so the flag is implied rather than required.
   if (command === "serve") options["stream-json"] = true;
@@ -1070,6 +1358,108 @@ export async function main(
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
     return 2;
+  }
+  const requestedWorklist = options["worklist"];
+  const guidedRequested = argv.some(
+    (token) => token === "--guided-edit" || token.startsWith("--guided-edit="),
+  );
+  if (guidedRequested) {
+    const allowed = new Set([
+      "guided-edit",
+      "worklist",
+      "repo",
+      "url",
+      "model",
+      "profile",
+      "context",
+      "max-tokens",
+      "max-turns",
+      "temperature",
+      "tpm",
+      "api-key-env",
+      "yes",
+      "json",
+      "stream-json",
+    ]);
+    const flags = argv.filter((token) => token.startsWith("--"));
+    if (
+      options["guided-edit"] !== true ||
+      typeof requestedWorklist !== "string" ||
+      command !== "run" ||
+      mode !== "workspace" ||
+      new Set(flags).size !== flags.length ||
+      flags.some((flag) => !allowed.has(flag.slice(2))) ||
+      ["context", "max-tokens", "max-turns"].some(
+        (name) => options[name] !== undefined && !/^[1-9][0-9]{0,8}$/.test(String(options[name])),
+      ) ||
+      Object.entries(options).some(([name, value]) =>
+        ["guided-edit", "yes", "json", "stream-json"].includes(name)
+          ? value !== true
+          : typeof value !== "string" || !value.trim(),
+      )
+    ) {
+      io.err(
+        "Guided edit requires explicit reviewed worklist, headless text workspace run and supported flags.",
+      );
+      return 2;
+    }
+  }
+  if (
+    argv.some(
+      (token) =>
+        token === "--worklist-json" ||
+        token.startsWith("--worklist-json=") ||
+        token === "--resume-worklist" ||
+        token.startsWith("--resume-worklist=") ||
+        token.startsWith("--worklist="),
+    )
+  ) {
+    io.err(
+      "Worklist generation and execution resume are not supported; provide an explicit reviewed JSON manifest with --worklist.",
+    );
+    return 2;
+  }
+  if (
+    requestedWorklist !== undefined &&
+    (typeof requestedWorklist !== "string" ||
+      new Set(argv.filter((token) => token.startsWith("--"))).size !==
+        argv.filter((token) => token.startsWith("--")).length ||
+      argv.filter((token) => token === "--worklist").length !== 1 ||
+      (options["max-turns"] !== undefined &&
+        (typeof options["max-turns"] !== "string" ||
+          !/^(?:[1-9]|1[0-9]|2[0-4])$/.test(options["max-turns"]))) ||
+      command !== "run" ||
+      mode !== "workspace" ||
+      [
+        "isolate",
+        "promote",
+        "pr",
+        "allow-risk",
+        "no-verify",
+        "hooks",
+        "extensions",
+        "mcp",
+        "from-issue",
+        "batch-actions",
+      ].some((flag) => options[flag] !== undefined))
+  ) {
+    io.err(
+      "--worklist requires one explicit manifest, headless workspace run, configured verification, and no isolation/promotion/hooks/extensions/MCP/issue/batch options.",
+    );
+    return 2;
+  }
+  if (command === "resume" || command === "continue") {
+    const store = new SessionStore(root);
+    const id = rest[0] ?? store.list()[0]?.id;
+    const journal = id === undefined ? null : store.load(id);
+    if (
+      journal?.all().some((event) => event.type === "run.started" && event.worklist !== undefined)
+    ) {
+      io.err(
+        "Worklist execution cannot resume; inspect the historical receipt with forge show. A new reviewed task is required.",
+      );
+      return 2;
+    }
   }
   const isolate = options["isolate"] === true;
   const promote = options["promote"] === true;
@@ -1134,6 +1524,7 @@ export async function main(
     }
   }
   const offline =
+    (command === "bench" && typeof options["agent"] === "string") ||
     command === "replay" ||
     command === "compare" ||
     command === "compare-little-coder" ||
@@ -1144,7 +1535,19 @@ export async function main(
     command === "config" ||
     command === "profiles" ||
     command === "doctor";
+  const budgetError = budgetFlagError(
+    argv,
+    !offline || command === "config" || command === "doctor",
+  );
+  if (budgetError !== null) {
+    io.err(budgetError);
+    return 2;
+  }
   const projectResult = readProjectConfig(root);
+  if (nativeProbeRequested && projectResult.errors.length > 0) {
+    io.err("Invalid forge.json; fix the project configuration before native probing.");
+    return 2;
+  }
   for (const warning of projectResult.warnings) io.err(warning);
   for (const error of projectResult.errors) io.err(error);
   if (projectResult.errors.length > 0) return 2;
@@ -1194,13 +1597,69 @@ export async function main(
   if (typeof options["temperature"] !== "string" && profile.temperature !== undefined) {
     config = { ...config, temperature: profile.temperature };
   }
+  if (nativeProbeRequested) {
+    io.err(
+      "Native probe may send one generation request to the selected endpoint. A metered endpoint may charge.",
+    );
+    const result = await probeNativeCapability(config);
+    if (options["json"] === true) io.out(JSON.stringify(result, null, 2));
+    else {
+      io.out(`Native tool decoding: ${result.nativeProbe.status} (${result.nativeProbe.reason})`);
+      io.out(
+        "No tool was executed, verification was not run, and model and mode remain unchanged.",
+      );
+    }
+    return result.ok ? 0 : 2;
+  }
   if (typeof options["max-turns"] !== "string" && profile.maxTurns !== undefined) {
     options["max-turns"] = String(profile.maxTurns);
+  }
+  // Resolve the effective CLI/profile/default budget before validating the
+  // worklist and before model discovery or provider preflight. The exact same
+  // value is later consumed from the receipt by the headless loop.
+  let checkedWorklist: CheckedWorklist | undefined;
+  let guidedEditing: GuidedEditing | undefined;
+  if (typeof requestedWorklist === "string") {
+    try {
+      checkedWorklist = CheckedWorklist.load(
+        workspace,
+        requestedWorklist,
+        rest.join(" ").trim(),
+        project,
+        worklistTurnBudget(options["max-turns"]),
+      );
+      if (assistRequested) {
+        if (profile.native === true)
+          throw new Error("Assisted run requires an explicitly text-compatible profile.");
+        validateAssistedConfig(config);
+        if (executionBackendFor(project, options).settings !== null)
+          throw new Error(
+            "Assisted run currently requires ordinary host execution of trusted configured checks.",
+          );
+      }
+      if (guidedRequested) {
+        if (profile.native === true)
+          throw new Error("Guided edit requires an explicitly text-compatible profile.");
+        guidedEditing = new GuidedEditing(checkedWorklist, rest.join(" ").trim(), config);
+      }
+    } catch (error) {
+      io.err(error instanceof Error ? error.message : String(error));
+      return 2;
+    }
   }
 
   if (command === "init") {
     try {
-      const initialized = initializeProject(root);
+      for (const option of ["url", "model", "api-key-env"]) {
+        if (options[option] === true) throw new Error(`--${option} needs a value`);
+      }
+      const initialized = initializeProject(root, {
+        ...(typeof options["url"] === "string" ? { url: options["url"] } : {}),
+        ...(typeof options["model"] === "string" ? { model: options["model"] } : {}),
+        ...(typeof options["api-key-env"] === "string"
+          ? { apiKeyEnv: options["api-key-env"] }
+          : {}),
+      });
       const result = {
         created: initialized.created,
         file: path.relative(root, initialized.file) || "forge.json",
@@ -1213,6 +1672,8 @@ export async function main(
             ? `Created ${result.file}. Review and commit it with your project.`
             : `${result.file} already exists and was left unchanged.`,
         );
+        if (initialized.config.url !== undefined) io.out(`provider: ${initialized.config.url}`);
+        if (initialized.config.model !== undefined) io.out(`model: ${initialized.config.model}`);
         const commands = initialized.config.verify ?? [];
         if (commands.length > 0)
           io.out(`verify: ${commands.map((item) => item.join(" ")).join(", ")}`);
@@ -1285,12 +1746,16 @@ export async function main(
 
   if (command === "doctor") {
     const verification = project.verify ?? detectCommands(root);
-    const provider = await probeProvider(config, { completion: true });
+    if (typeof options["catalog-only"] === "string") {
+      io.err("--catalog-only takes no value");
+      return 2;
+    }
+    const provider = await probeProvider(config, { completion: options["catalog-only"] !== true });
     // Advisory cross-check of profiles against what the probe advertised.
     // Never applied automatically, never written to disk, and never placed in
     // model context; computed only when the endpoint named any models at all.
     const recommendation: ProfileRecommendation =
-      provider.models.length > 0
+      provider.models.length > 0 && provider.selectedModel !== null
         ? recommendProfile(
             {
               url: config.baseUrl,
@@ -1306,7 +1771,7 @@ export async function main(
     const nextSteps: string[] = [];
     if (projectResult.source === null) {
       nextSteps.push(
-        "Run `forge init` to create forge.json from the project settings Forge detected.",
+        "Run `forge init` to create forge.json; use --url and optionally --model to save your chosen endpoint explicitly.",
       );
     }
     if (verification.length === 0) {
@@ -1315,9 +1780,21 @@ export async function main(
       );
     }
     if (!provider.ok) {
-      if (recommendation.recommended !== null) {
+      if (provider.models.length > 1 && provider.selectedModel === null) {
+        nextSteps.push(
+          "Select one advertised model with --model <id>, or save an exact model in forge.json; no generation was attempted.",
+        );
+      } else if (recommendation.recommended !== null) {
         nextSteps.push(
           `Retry with --profile ${recommendation.recommended}, or set "profile" in forge.json.`,
+        );
+      } else if (
+        provider.models.length > 0 &&
+        config.model &&
+        !provider.models.includes(config.model)
+      ) {
+        nextSteps.push(
+          "Choose an advertised model with --model <id>, or adjust your configured model/profile; no model was silently selected.",
         );
       } else {
         nextSteps.push(
@@ -1325,6 +1802,10 @@ export async function main(
         );
       }
     }
+    if (provider.ok && options["catalog-only"] === true)
+      nextSteps.push(
+        "Catalog reachable; run forge doctor without --catalog-only before coding to check generation.",
+      );
     const result = {
       ok: provider.ok,
       version: FORGE_VERSION,
@@ -1353,9 +1834,19 @@ export async function main(
           : `✓ verifier ${verification.map((item) => item.join(" ")).join(", ")}`,
       );
       if (provider.ok) {
-        io.out(`✓ provider ${config.baseUrl} · ${provider.selectedModel}`);
+        io.out(
+          `✓ provider ${config.baseUrl} · ${provider.selectedModel} · ${provider.completionChecked ? "completion checked" : "catalog only (generation not checked)"}`,
+        );
       } else {
         io.err(`✗ provider ${config.baseUrl}: ${provider.error ?? "unhealthy"}`);
+      }
+      if (provider.models.length > 0) {
+        io.out(
+          `  models: ${provider.models.slice(0, 10).join(", ")}${provider.models.length > 10 ? ` (+${provider.models.length - 10} more; --json lists all)` : ""}`,
+        );
+      }
+      if (provider.selectedModel !== null && provider.models.includes(provider.selectedModel)) {
+        io.out(`  advertised context: ${provider.contextWindow ?? "unknown"}`);
       }
       if (selectedProfile.name !== null && !recommendation.selectedFits) {
         const mismatch = recommendation.mismatches.find(
@@ -1373,18 +1864,25 @@ export async function main(
     return result.ok ? 0 : 2;
   }
 
-  if (!config.model && !offline) {
-    // Nothing configured: ask the endpoint what it serves. A local server
-    // nearly always serves exactly one model, and naming it in config goes
-    // stale the day the server flag changes.
-    const discovered = await discoverModel(config);
-    if (discovered === null) {
+  const codingCommand =
+    command === null ||
+    command === "run" ||
+    command === "plan" ||
+    command === "serve" ||
+    command === "continue" ||
+    command === "resume";
+  // Bench and other model-backed non-coding commands still need a concrete
+  // model identity. Coding commands resolve it inside their existing preflight
+  // instead of doing a second catalog GET before emitting the stream contract.
+  if (!config.model && !offline && !codingCommand) {
+    const catalog = await probeProvider(config, { completion: false });
+    if (!catalog.ok || catalog.selectedModel === null) {
       io.err(
-        `No model reachable at ${config.baseUrl}. Is the server running? (--url or FORGE_URL to change)`,
+        `Model discovery failed at ${config.baseUrl}: ${catalog.error ?? "no model selected"}`,
       );
       return 2;
     }
-    config = { ...config, model: discovered };
+    config = { ...config, model: catalog.selectedModel };
   }
   // `auto` means text, and says why: the text surface is what removes the JSON
   // escaping that dominates a small model's truncation failures, and this
@@ -1399,13 +1897,6 @@ export async function main(
   // down so no server process group outlives the run that started it.
   let mcp: McpManager | null = null;
 
-  const codingCommand =
-    command === null ||
-    command === "run" ||
-    command === "plan" ||
-    command === "serve" ||
-    command === "continue" ||
-    command === "resume";
   if (codingCommand) {
     // First line, before anything that can fail. A client that reads a preflight
     // error as its first record still learns which contract that error is in.
@@ -1446,8 +1937,11 @@ export async function main(
       }
       controller.signal.addEventListener("abort", () => mcp?.shutdown(), { once: true });
     }
-    const provider = await probeProvider(config, { completion: true });
-    if (!provider.ok) {
+    const provider = await probeProvider(config, {
+      completion: true,
+      ...(assistRequested ? { noRetry: true, signal: controller.signal } : {}),
+    });
+    if (!provider.ok || provider.selectedModel === null) {
       const message = `Provider preflight failed at ${config.baseUrl}: ${provider.error ?? "unhealthy endpoint"}`;
       if (options["json"] === true) {
         io.out(
@@ -1460,6 +1954,9 @@ export async function main(
       } else io.err(message);
       mcp?.shutdown();
       return 2;
+    }
+    if (!config.model) {
+      config = { ...config, model: provider.selectedModel };
     }
     // An explicit --context or a profile always wins; this only fills the gap
     // where Forge would otherwise fall back to a 3000-token reply budget and
@@ -1530,7 +2027,17 @@ export async function main(
       return 0;
     }
     for (const entry of found.slice(0, 20)) {
-      const state = entry.finished ? (entry.ok ? "ok" : "failed") : "unfinished";
+      const state = !entry.validHistory
+        ? "mixed history"
+        : entry.verification === "pending"
+          ? "verification interrupted"
+          : entry.finished
+            ? entry.ok
+              ? entry.verification === "passed"
+                ? "verified"
+                : "reported complete"
+              : "failed"
+            : "unfinished";
       io.out(
         `${entry.id}  ${String(entry.committed).padStart(2)} committed  ${state.padEnd(10)} ${entry.task.slice(0, 60)}`,
       );
@@ -1552,20 +2059,48 @@ export async function main(
     // afterwards is what you would have read at the time. A separate "history
     // formatter" would be a second thing to keep in step, and the one that
     // drifts is always the one nobody watches.
+    const assistedHistory = assistedCompletion(journal);
     for (const event of journal.all()) {
-      const line = renderHeadless(event);
+      const line =
+        assistedHistory !== "ordinary" && event.type === "run.finished"
+          ? "Historical model completion claim (not configured verification)."
+          : renderHeadless(event);
       if (line !== null) io.out(line);
     }
     const state = replay(journal);
     io.out("");
+    const recovery = sessionRecovery(journal);
+    const worklistStart = journal
+      .all()
+      .find((event) => event.type === "run.started" && event.worklist !== undefined);
+    if (worklistStart?.type === "run.started")
+      io.out(
+        `Historical worklist receipt (not current verification; execution cannot resume): ${JSON.stringify(worklistStart.worklist)}`,
+      );
+    const verification = recordedVerification(journal);
     io.out(
-      `${state.committed.length} path(s) changed · ${state.turn} turns · ${state.done ? (state.ok ? "ok" : "failed") : "unfinished"}`,
+      `${state.committed.length} path(s) changed · ${state.turn} turns · ${recovery?.notice ?? "mixed or invalid request history"}`,
     );
-    return state.ok ? 0 : 1;
+    return recovery !== null &&
+      (assistedHistory === "ordinary" || assistedHistory === "verified") &&
+      state.ok &&
+      state.pendingApproval === null &&
+      verification !== "pending" &&
+      verification !== "failed"
+      ? 0
+      : 1;
   }
   if (command === "bench") {
     const suite = path.resolve(rest[0] ?? path.join(root, "bench"));
-    const tasks = loadSuite(suite);
+    let tasks: ReturnType<typeof loadSuite>;
+    try {
+      tasks = loadSuite(suite);
+    } catch (error) {
+      io.err(
+        `Cannot load benchmark suite: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 2;
+    }
     if (tasks.length === 0) {
       io.err(`No tasks in ${suite}. A task is a directory with task.json and repo/.`);
       return 2;
@@ -1969,6 +2504,8 @@ export async function main(
           undefined,
           undefined,
           mcp,
+          checkedWorklist,
+          guidedEditing,
         );
       }
       let isolated: IsolatedWorktree;
@@ -2342,6 +2879,20 @@ function isolatedFinalizer(
   };
 }
 
+function visibleAssistedText(text: string): string {
+  return [...text]
+    .map((c) => {
+      const n = c.charCodeAt(0);
+      return (n < 32 && n !== 9 && n !== 10) ||
+        (n >= 127 && n <= 159) ||
+        (n >= 0x202a && n <= 0x202e) ||
+        (n >= 0x2066 && n <= 0x2069)
+        ? `\\u${n.toString(16).padStart(4, "0")}`
+        : c;
+    })
+    .join("");
+}
+
 async function headless(
   task: string,
   workspace: Workspace,
@@ -2355,6 +2906,8 @@ async function headless(
   finalize?: HeadlessFinalizer,
   channel?: RunChannel,
   mcp: McpManager | null = null,
+  worklist?: CheckedWorklist,
+  guided?: GuidedEditing,
 ): Promise<number> {
   if (!task) {
     io.err("forge run needs a task description.");
@@ -2367,11 +2920,50 @@ async function headless(
     io.err(error instanceof Error ? error.message : String(error));
     return 2;
   }
-  const run = new Run(
-    makeRunEffects(workspace, controller.signal, mode, backend, mcp),
+  const effects = makeRunEffects(workspace, controller.signal, mode, backend, mcp);
+  const assisted =
+    options["assist"] === true && worklist !== undefined
+      ? new AssistedRun(
+          worklist.receipt.maxTurns,
+          Number(options["assist-seconds"] ?? 600) * 1000,
+          controller,
+          io.out,
+        )
+      : undefined;
+  const run: Run = new Run(
+    worklist === undefined
+      ? effects
+      : {
+          ...effects,
+          ...(assisted === undefined
+            ? {}
+            : {
+                beforeCommit: () =>
+                  assisted.active() && worklist.observe(run.journal.all()) && assisted.active()
+                    ? null
+                    : "Assisted mutation refused: cancelled, expired or stale reviewed state.",
+              }),
+          authorize: (proposal) => {
+            if (assisted !== undefined && !assisted.active())
+              return "Assisted run cancelled or expired.";
+            if (guided !== undefined) {
+              try {
+                worklist.assertGuidedNoProjectGuidance();
+              } catch {
+                return "Guided project guidance appeared; stop and use ordinary reviewed worklist.";
+              }
+            }
+            return worklist.authorize(proposal);
+          },
+        },
     options["yes"] === true,
   );
   channel?.attach(run);
+  const cancelAssisted = () => run.send({ type: "cancel" });
+  if (assisted !== undefined) {
+    controller.signal.addEventListener("abort", cancelAssisted, { once: true });
+    if (controller.signal.aborted) cancelAssisted();
+  }
   const asJson = options["json"] === true;
   const streamJson = options["stream-json"] === true;
   if (backend.settings !== null && !asJson && !streamJson) {
@@ -2396,18 +2988,64 @@ async function headless(
       // what a crash, a kill or a pulled terminal never reaches, and a session
       // that only exists once the run succeeds is no use for diagnosing the
       // runs that did not. The final save repairs any torn tail.
-      sessions.appendTo(sessionId, event);
+      if (assisted === undefined) sessions.appendTo(sessionId, event);
+      else if (!assisted.journalFailed) {
+        try {
+          sessions.appendTo(sessionId, event);
+          assisted.persisted(event.seq);
+        } catch {
+          assisted.failJournal();
+        }
+      }
       if (streamJson) io.out(JSON.stringify({ type: "event", event }));
       else if (!asJson) {
-        const line = renderHeadless(event);
-        if (line !== null) io.out(line);
+        const line =
+          assisted !== undefined && event.type === "run.finished"
+            ? "Model reported completion; configured verification is not yet confirmed."
+            : renderHeadless(event);
+        if (line !== null) io.out(assisted === undefined ? line : visibleAssistedText(line));
       }
       // Without --yes there is nobody to ask, so an approval request is a
       // refusal rather than a hang -- unless a serve channel is attached, in
       // which case the wire client stands where the TTY user would and its
       // explicit decision resolves the approval instead.
       if (event.type === "approval.requested") {
-        if (channel !== undefined) channel.requested(event.id);
+        if (assisted !== undefined) {
+          const preview = event.preview;
+          let approved = false;
+          try {
+            if (
+              preview !== null &&
+              preview.kind === "edit" &&
+              preview.hunks.length <= 200 &&
+              Buffer.byteLength(JSON.stringify(preview.hunks)) <= 16_384 &&
+              assisted.active() &&
+              worklist?.observe(run.journal.all())
+            ) {
+              io.out(
+                `Review complete proposed diff (literal JSON strings): ${visibleAssistedText(preview.path)}`,
+              );
+              io.out(
+                `Revision ${preview.baseRevision} -> ${preview.afterRevision}; final LF ${preview.before.endsWith("\n")} -> ${preview.after.endsWith("\n")}`,
+              );
+              for (const hunk of preview.hunks)
+                io.out(`${hunk.kind} ${visibleAssistedText(JSON.stringify(hunk.text))}`);
+              const answer = await assisted.prompt("approval");
+              approved =
+                answer?.kind === "approve" &&
+                assisted.active() &&
+                worklist.observe(run.journal.all());
+              if (answer?.kind === "approve" && !approved)
+                assisted.stop("stale or cancelled approval");
+            } else if (assisted.active())
+              io.out("Assisted approval refused: stale or unreviewable preview.");
+          } catch {
+            assisted.stop("terminal approval failed");
+          }
+          if (approved) assisted.approvals += 1;
+          else assisted.denials += 1;
+          run.send({ type: "approve", id: event.id, decision: approved ? "once" : "deny" });
+        } else if (channel !== undefined) channel.requested(event.id);
         else if (options["yes"] !== true) {
           run.send({ type: "approve", id: event.id, decision: "deny" });
         }
@@ -2417,24 +3055,54 @@ async function headless(
     }
   })();
 
-  run.start(task);
+  run.start(task, worklist?.receipt);
+  if (assisted !== undefined) {
+    io.out(
+      "Assisted run: notes are recorded locally and sent to the selected model. Do not enter secrets. Startup health is outside the run deadline; verification uses the remaining deadline.",
+    );
+    run.recordAssisted(assisted.startAudit());
+  }
+  if (worklist !== undefined && !asJson && !streamJson)
+    io.out(`  reviewed worklist: ${JSON.stringify(worklist.status())}`);
   const prompt = systemPrompt(
     native,
     options["batch-actions"] === true,
     mode,
     mcp === null ? null : mcp.tools(),
+    worklist !== undefined,
   );
-  const context = await taskContext(
-    workspace,
-    task,
-    taskContextBudgetChars(config, prompt.length + task.length),
-    options["task-packet"] === true,
-  );
+  let contextFailed = false;
+  const context =
+    guided !== undefined
+      ? { text: "" }
+      : await taskContext(
+          workspace,
+          task,
+          assisted === undefined
+            ? taskContextBudgetChars(
+                config,
+                prompt.length + task.length + (worklist?.notice().length ?? 0),
+              )
+            : Math.max(
+                0,
+                assistedBudget(config) -
+                  prompt.length -
+                  task.length -
+                  (worklist?.notice().length ?? 0) -
+                  256,
+              ),
+          options["task-packet"] === true,
+        ).catch((error) => {
+          if (assisted === undefined) throw error;
+          contextFailed = true;
+          assisted.stop("context preparation failed");
+          return { text: "" };
+        });
   const messages: Message[] = [
     { role: "system", content: prompt },
-    { role: "user", content: `${context.text}\n\n${task}` },
+    { role: "user", content: `${context.text}\n\n${task}${worklist?.notice() ?? ""}` },
   ];
-  let code = 1;
+  let code = contextFailed ? 2 : 1;
   if (hooksEnabled) {
     const started = await runProjectHooks(project.hooks, {
       repository: workspace.root,
@@ -2449,19 +3117,66 @@ async function headless(
     }
   }
   const progress = new ProgressWatch();
+  const anchorRecovery = new AnchorRecoveryWorklist();
   const retries = new RetryBudget();
   let unchangedCompletions = 0;
   const commands =
-    options["no-verify"] === true ? [] : (project.verify ?? detectCommands(workspace.root));
+    worklist?.commands ??
+    (options["no-verify"] === true ? [] : (project.verify ?? detectCommands(workspace.root)));
   const usages: TurnUsage[] = [];
-  const maxTurns = positiveIntegerOption(options["max-turns"], 12);
+  const maxTurns = worklist?.receipt.maxTurns ?? positiveIntegerOption(options["max-turns"], 12);
   const verificationCadence = new VerificationCadence();
+  let gateAttempted = false;
+  let exhaustionEligible = false;
+  let cleanWorklistTurns = true;
+  let terminalCheckSignal: AbortSignal | undefined;
+  let terminalCheck:
+    | {
+        trigger: "turn-budget-exhausted";
+        status: "passed" | "failed" | "incomplete" | "stale" | "cancelled";
+        modelCompleted: false;
+        confirmed: boolean;
+      }
+    | undefined;
   const focusedVerification: Array<{
     readonly plan: unknown;
     readonly report: VerificationReport;
   }> = [];
   try {
     for (let turn = 0; code !== 2 && turn < maxTurns; turn += 1) {
+      if (worklist !== undefined && !worklist.observe(run.journal.all())) {
+        run.fail("Worklist state is stale before the next turn; no new generation.");
+        break;
+      }
+      if (assisted !== undefined) {
+        if (!assisted.active() || run.snapshot().done || run.snapshot().pendingApproval !== null)
+          break;
+        if (turn > 0) {
+          const answer = await assisted.prompt("steer");
+          if (answer === null || !assisted.active()) break;
+          if (!worklist?.observe(run.journal.all())) {
+            assisted.stop("reviewed state changed while paused");
+            break;
+          }
+          if (answer.kind === "note") {
+            const seq = run.recordAssisted({
+              kind: "note",
+              afterTurn: run.snapshot().turn,
+              source: "terminal-user",
+              text: answer.text,
+            });
+            assisted.notes += 1;
+            if (!(await assisted.waitPersisted(seq)) || !assisted.active()) break;
+            assisted.currentNote = `Terminal user clarification (original task, owners, checks and approvals unchanged): ${answer.text}`;
+            messages.push({ role: "user", content: assisted.currentNote });
+          }
+        }
+        if (!assisted.active() || !worklist?.observe(run.journal.all())) {
+          assisted.stop("reviewed state stale or cancelled before generation");
+          break;
+        }
+      }
+      const assistedEventStart = run.journal.all().length;
       const meter = new TurnMeter(() => Date.now());
       meter.start();
       const result = await oneTurn(
@@ -2473,12 +3188,30 @@ async function headless(
         tracePath,
         native,
         options["batch-actions"] === true,
+        guided,
+        assisted,
+        task,
+        assisted === undefined ? undefined : () => worklist?.observe(run.journal.all()) === true,
+        assisted === undefined
+          ? undefined
+          : (path, revision) => worklist?.matchesReviewedOwnerRevision(path, revision) === true,
       );
       usages.push(meter.finish());
+      if (
+        worklist !== undefined &&
+        (result.guardNotice !== null || result.results.some((r) => !r.ok))
+      )
+        cleanWorklistTurns = false;
       // A served client cancelled: the turn that observed it has journalled
       // run.cancelled, and continuing would burn the remaining turns
       // rediscovering the flag one proposal at a time.
-      if (run.snapshot().cancelled) break;
+      if (run.snapshot().cancelled || (assisted !== undefined && !assisted.active())) break;
+      if (worklist !== undefined && !worklist.observe(run.journal.all())) {
+        run.fail(
+          "Worklist source or protected revision changed outside its recorded scope; no verified progress.",
+        );
+        break;
+      }
       // Nothing is happening. Continuing would only spend the remaining turns
       // rediscovering that; the reason is already in the results above.
       if (result.stalled) break;
@@ -2486,12 +3219,13 @@ async function headless(
         // Checked before the gate runs, not after: a suite that was green
         // before the run is still green after a run that did nothing, so
         // verification here would cost a full suite and settle nothing.
-        if (run.snapshot().committed.length === 0 && commands.length > 0) {
+        if (mode === "workspace" && run.snapshot().committed.length === 0 && commands.length > 0) {
           if (unchangedCompletions === 0) {
             unchangedCompletions += 1;
             run.reopen("completion reported with nothing committed");
             messages.push({ role: "assistant", content: result.text });
             messages.push({ role: "user", content: NOTHING_CHANGED });
+            guided?.note("Completion refused: no actual edit committed.");
             continue;
           }
           // Told once, and it repeated the claim. Spending the remaining turns
@@ -2499,6 +3233,22 @@ async function headless(
           run.fail("run finished with nothing committed; the reported completion is not evidence");
           break;
         }
+        if (worklist !== undefined && !worklist.ready()) {
+          if (!worklist.observe(run.journal.all())) {
+            run.fail("Worklist state changed before verification; no checked progress.");
+            break;
+          }
+          run.reopen("reviewed worklist has pending owner edits");
+          guided?.note("Completion refused: reviewed owner edits remain.");
+          messages.push({ role: "assistant", content: result.text });
+          messages.push({
+            role: "user",
+            content: `Completion refused: the reviewed worklist is incomplete.${worklist.notice()}`,
+          });
+          continue;
+        }
+        if (assisted !== undefined && !assisted.active()) break;
+        gateAttempted = true;
         const outcome: GateOutcome =
           mode === "workspace"
             ? await gate(
@@ -2518,7 +3268,21 @@ async function headless(
                 backend,
               )
             : { objection: null, report: null };
+        if (assisted !== undefined && !assisted.active()) break;
+        if (worklist !== undefined && !worklist.observe(run.journal.all())) {
+          run.fail("Worklist files changed during verification; no checked progress.");
+          break;
+        }
         if (outcome.objection === null) {
+          if (
+            worklist !== undefined &&
+            !worklist.verifyReport(outcome.report, VERIFY_CONFIRMATIONS, controller.signal.aborted)
+          ) {
+            run.fail(
+              "Worklist verification evidence is incomplete, stale, cancelled or does not match the configured command confirmations.",
+            );
+            break;
+          }
           // The gate passed; subscribed extensions review the completion last.
           // They can tighten the outcome -- reopen it or fail it -- but an
           // accept is only the absence of an objection, never an approval.
@@ -2596,6 +3360,7 @@ async function headless(
         // The model said done and the project disagreed. Its claim is
         // withdrawn and the failure goes back as the next observation.
         run.reopen();
+        guided?.note("Configured verification failed; inspect the reviewed owner code.");
         messages.push({ role: "assistant", content: result.text });
         messages.push({ role: "user", content: outcome.objection });
         continue;
@@ -2603,7 +3368,7 @@ async function headless(
       progress.observe(result.results);
       verificationCadence.observe(result);
       let impactNotice = "";
-      if (result.committedMutation) {
+      if (result.committedMutation && worklist === undefined) {
         const { planChangeImpact } = await import("./impact.js");
         const impact = planChangeImpact(
           workspace.root,
@@ -2626,15 +3391,110 @@ async function headless(
             : `\n\n${formatForModel(report)}`;
         }
       }
+      const recoveryWorklist =
+        mode === "workspace" && worklist === undefined
+          ? anchorRecovery.observe(
+              result.results,
+              workspace,
+              run.snapshot().committed.length,
+              turn + 1 < maxTurns,
+            )
+          : null;
+      const pairStart = messages.length;
       messages.push({ role: "assistant", content: result.text });
       messages.push({
         role: "user",
-        content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
+        content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${worklist === undefined ? (recoveryWorklist ?? progress.steer() ?? "") + (verificationCadence.steer() ?? "") : worklist.notice()}`,
       });
+      if (assisted !== undefined)
+        assisted.failedHistory.record(
+          messages,
+          pairStart,
+          run.journal.all(),
+          assistedEventStart,
+          result,
+          assisted.attempts,
+          run.snapshot().turn,
+        );
+      if (worklist !== undefined && turn + 1 === maxTurns && result.committedMutation)
+        exhaustionEligible = true;
     }
   } catch (error) {
     run.fail(error instanceof Error ? error.message : String(error));
     code = 1;
+  }
+  // A reviewed worklist can finish editing on its final original turn without
+  // the model producing DONE. Record bounded configured-check evidence only;
+  // do not manufacture a model final, renew its budget, or change exit 1.
+  if (assisted !== undefined && !assisted.active()) {
+    run.recordAssistedCancellation();
+    code = 1;
+  }
+  const exhaustedState = run.snapshot();
+  if (
+    worklist !== undefined &&
+    exhaustionEligible &&
+    cleanWorklistTurns &&
+    !gateAttempted &&
+    code === 1 &&
+    commands.length > 0 &&
+    !hooksEnabled &&
+    !extensionsEnabled &&
+    !controller.signal.aborted &&
+    usages.length === maxTurns &&
+    exhaustedState.turn === maxTurns &&
+    !exhaustedState.done &&
+    !exhaustedState.ok &&
+    !exhaustedState.cancelled &&
+    exhaustedState.pendingApproval === null &&
+    worklist.canCheckAtExhaustion(run.journal.all())
+  ) {
+    gateAttempted = true;
+    terminalCheckSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)]);
+    terminalCheck = {
+      trigger: "turn-budget-exhausted",
+      status: "incomplete",
+      modelCompleted: false,
+      confirmed: false,
+    };
+    try {
+      if (terminalCheckSignal.aborted) terminalCheck.status = "cancelled";
+      else if (!worklist.observe(run.journal.all()) || !worklist.ready())
+        terminalCheck.status = "stale";
+      else {
+        const outcome = await gate(
+          run,
+          workspace,
+          config,
+          task,
+          commands,
+          terminalCheckSignal,
+          io,
+          asJson || streamJson,
+          native,
+          hookReports,
+          false,
+          project,
+          sessionId,
+          backend,
+        );
+        const current = worklist.observe(run.journal.all()) && worklist.ready();
+        if (terminalCheckSignal.aborted) terminalCheck.status = "cancelled";
+        else if (!current) terminalCheck.status = "stale";
+        else if (outcome.report !== null && !outcome.report.passed) terminalCheck.status = "failed";
+        else if (
+          outcome.objection === null &&
+          worklist.verifyReport(outcome.report, VERIFY_CONFIRMATIONS, terminalCheckSignal.aborted)
+        ) {
+          terminalCheck.status = "passed";
+          terminalCheck.confirmed = true;
+        }
+      }
+    } catch {
+      // The ordinary gate may throw. No model completion or checked proof
+      // follows an interrupted/failed verification crossing.
+      terminalCheck.status = terminalCheckSignal.aborted ? "cancelled" : "incomplete";
+    }
   }
   if (hooksEnabled) {
     const ended = await runProjectHooks(project.hooks, {
@@ -2647,14 +3507,111 @@ async function headless(
     hookReports.push(ended);
     if (!ended.ok) code = 2;
   }
+  let finalWorklistStatus = worklist?.status();
+  if (worklist !== undefined) {
+    if (
+      code === 0 &&
+      (!worklist.observe(run.journal.all()) ||
+        !finalWorklistStatus?.current ||
+        controller.signal.aborted)
+    ) {
+      run.fail("Worklist state changed before finalization; no checked progress.");
+      code = 1;
+    }
+    if (terminalCheck !== undefined) {
+      const current = worklist.observe(run.journal.all()) && worklist.ready();
+      if (terminalCheckSignal?.aborted || controller.signal.aborted) {
+        terminalCheck.status = "cancelled";
+        terminalCheck.confirmed = false;
+      } else if (!current) {
+        terminalCheck.status = "stale";
+        terminalCheck.confirmed = false;
+      }
+    }
+    if (code !== 0 && !terminalCheck?.confirmed) worklist.clearChecks();
+    // Capture one consistent receipt at the verified execution boundary,
+    // before asynchronous subscriber draining. It is historical thereafter.
+    finalWorklistStatus = worklist.status();
+    if (terminalCheck?.confirmed && !finalWorklistStatus.current) {
+      terminalCheck.status = "stale";
+      terminalCheck.confirmed = false;
+      worklist.clearChecks();
+      finalWorklistStatus = worklist.status();
+    }
+    if (code === 0 && !finalWorklistStatus.current) {
+      worklist.clearChecks();
+      run.fail("Worklist state changed before finalization; no checked progress.");
+      code = 1;
+      finalWorklistStatus = worklist.status();
+    }
+  }
+  if (assisted !== undefined && !assisted.active()) {
+    run.recordAssistedCancellation();
+    code = 1;
+  }
   run.close();
   await drained;
-  sessions.save(sessionId, run.journal);
+  let assistedReceipt: ReturnType<AssistedRun["finishAudit"]> | undefined;
+  if (assisted === undefined) sessions.save(sessionId, run.journal);
+  else {
+    // The ordinary subscriber has drained; it cannot race this terminal append.
+    // Do not rewrite a possibly interrupted assisted journal.
+    let persisted = run.journal.all().length;
+    const invalidate = () => {
+      if (controller.signal.aborted) run.recordAssistedCancellation();
+      else run.fail("Assisted finalization found stale reviewed state.");
+      code = 1;
+      worklist?.clearChecks();
+      finalWorklistStatus = worklist?.status();
+      if (terminalCheck !== undefined) {
+        terminalCheck.status = controller.signal.aborted ? "cancelled" : "stale";
+        terminalCheck.confirmed = false;
+      }
+    };
+    const current = () =>
+      assisted.active() &&
+      !assisted.journalFailed &&
+      worklist?.observe(run.journal.all()) === true &&
+      assisted.active();
+    const appendTerminal = () => {
+      assistedReceipt = assisted.finishAudit(
+        code === 0 ? "verified" : terminalCheck?.confirmed ? "checked-incomplete" : "incomplete",
+      );
+      run.recordAssisted(assistedReceipt);
+      if (assisted.journalFailed) return;
+      try {
+        for (const event of run.journal.all().slice(persisted)) {
+          sessions.appendTo(sessionId, event);
+          persisted += 1;
+        }
+      } catch {
+        assisted.failJournal();
+      }
+    };
+    try {
+      const wasCurrent = current();
+      if (!wasCurrent) invalidate();
+      appendTerminal();
+      // A late cancellation or stale revision must not leave checked success.
+      if (wasCurrent && !current()) {
+        invalidate();
+        appendTerminal();
+      }
+      if (assisted.journalFailed) {
+        run.fail("Assisted journal write failed; incomplete.");
+        invalidate();
+        assistedReceipt = assisted.finishAudit("incomplete");
+      }
+    } finally {
+      assisted.dispose();
+      controller.signal.removeEventListener("abort", cancelAssisted);
+    }
+  }
   const usage = summarize(usages);
   const actions = collected.filter((event) => event.type === "action.proposed").length;
   const committedPaths = run.snapshot().committed.map((entry) => entry.path);
   const impact =
-    committedPaths.length === 0
+    committedPaths.length === 0 || worklist !== undefined
       ? null
       : (await import("./impact.js")).planChangeImpact(workspace.root, committedPaths);
   const resultDocument: HeadlessResultDocument = {
@@ -2664,8 +3621,23 @@ async function headless(
     contract: EVENT_CONTRACT_VERSION,
     session: sessionId,
     mode,
+    ...(mode === "workspace"
+      ? {}
+      : { verification: { status: "not-run", reason: "analysis-only mode" } }),
     usage: { ...usage, actions },
     state: run.snapshot(),
+    ...(assistedReceipt === undefined ? {} : { assisted: assistedReceipt }),
+    ...(guided === undefined
+      ? {}
+      : { guidedEdit: { version: 1, scope: "reviewed-existing-owners" } }),
+    ...(finalWorklistStatus === undefined
+      ? {}
+      : {
+          worklist: {
+            ...finalWorklistStatus,
+            ...(terminalCheck === undefined ? {} : { terminalCheck }),
+          },
+        }),
     impact,
     focusedVerification,
     hooks: {
@@ -2712,6 +3684,36 @@ async function headless(
   else if (asJson) {
     io.out(JSON.stringify(finalDocument, null, 2));
   } else {
+    const lastCheck = run.journal
+      .all()
+      .findLast(
+        (event) => event.type === "verification.started" || event.type === "verification.finished",
+      );
+    const lastCheckFailed = lastCheck?.type === "verification.finished" && !lastCheck.passed;
+    if (finalWorklistStatus !== undefined) {
+      for (const line of renderReviewedOutcome(
+        finalCode,
+        finalDocument.state,
+        finalWorklistStatus,
+        assistedReceipt,
+        terminalCheck,
+        recordedVerification(run.journal),
+        lastCheckFailed,
+      ))
+        io.out(line);
+    } else if (mode === "workspace") {
+      for (const line of renderWorkspaceOutcome(
+        finalCode,
+        finalDocument.state,
+        recordedVerification(run.journal),
+        lastCheckFailed,
+        finalize !== undefined && finalCode !== code,
+        finalize !== undefined,
+      ))
+        io.out(line);
+    }
+    if (finalCode === 0 && mode !== "workspace")
+      io.out(`${mode} mode: analysis complete; code verification not run`);
     io.out(
       `${usage.turns} ${usage.turns === 1 ? "turn" : "turns"} · ${usage.chars} chars · ${usage.seconds.toFixed(1)}s · ${usage.charsPerSecond.toFixed(0)} ch/s · session ${sessionId}`,
     );
@@ -2789,22 +3791,20 @@ async function interactive(
   ];
   const tty = process.stdout.isTTY === true;
   const sessions = new SessionStore(workspace.root);
-  const sessionId = newSessionId();
-  const tracePath = traceFileFor(workspace.root, sessionId);
   // A configured verify list beats detection: the user knows which command
   // means "this project is working" and the guess does not.
   let commands = project.verify ?? detectCommands(workspace.root);
   let lastReceipt: ContextReceipt | null = null;
   let resumeNotice: string | null = null;
   if (initialResume !== null) {
-    const restored = await restoredSession(workspace.root, initialResume.id);
+    const restored = restoredSession(workspace.root, initialResume.id);
     if ("error" in restored) {
       rl.close();
       io.err(restored.error);
       return 2;
     }
     transcript.push(...restored.messages);
-    resumeNotice = `resumed ${restored.id}: ${restored.turns} turns of history`;
+    resumeNotice = `resumed ${restored.id}: ${restored.turns} recorded turns; ${restored.notice}`;
   }
 
   io.out("");
@@ -2858,7 +3858,7 @@ async function interactive(
       }
       if (input.startsWith("/resume")) {
         const wanted = input.slice("/resume".length).trim() || undefined;
-        const restored = await restoredSession(workspace.root, wanted);
+        const restored = restoredSession(workspace.root, wanted);
         if ("error" in restored) {
           io.out(`  ${restored.error}`);
           continue;
@@ -2902,6 +3902,10 @@ async function interactive(
         continue;
       }
 
+      // A Run owns one request and one immutable journal/trace pair. The
+      // in-memory chat can span requests, but their sequence numbers cannot.
+      const sessionId = newSessionId();
+      const tracePath = traceFileFor(workspace.root, sessionId);
       const context = await taskContext(
         workspace,
         input,
@@ -2940,6 +3944,7 @@ async function interactive(
       run.start(input);
       const usages: TurnUsage[] = [];
       const progress = new ProgressWatch();
+      const anchorRecovery = new AnchorRecoveryWorklist();
       const verificationCadence = new VerificationCadence();
       // Per input, not per session: each request gets its own budget, and a
       // repair that failed on the last task does not shorten the next one.
@@ -2969,7 +3974,11 @@ async function interactive(
           transcript.push({ role: "assistant", content: result.text });
           if (result.stalled) break;
           if (result.finished) {
-            if (run.snapshot().committed.length === 0 && commands.length > 0) {
+            if (
+              mode === "workspace" &&
+              run.snapshot().committed.length === 0 &&
+              commands.length > 0
+            ) {
               if (unchangedCompletions === 0) {
                 unchangedCompletions += 1;
                 run.reopen("completion reported with nothing committed");
@@ -3000,7 +4009,11 @@ async function interactive(
                     backend,
                   )
                 : { objection: null, report: null };
-            if (outcome.objection === null) break;
+            if (outcome.objection === null) {
+              if (mode !== "workspace")
+                io.out(`  ${mode} mode: analysis complete; code verification not run`);
+              break;
+            }
             const decision = outcome.report === null ? null : retries.record(outcome.report);
             if (decision?.action === "stop") {
               // The user is present, so the run stops here and hands the
@@ -3039,9 +4052,18 @@ async function interactive(
                 : `\n\n${formatForModel(report)}`;
             }
           }
+          const recoveryWorklist =
+            mode === "workspace"
+              ? anchorRecovery.observe(
+                  result.results,
+                  workspace,
+                  run.snapshot().committed.length,
+                  turn + 1 < 12 && !run.snapshot().cancelled,
+                )
+              : null;
           transcript.push({
             role: "user",
-            content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
+            content: `${observationsFrom(result.results, result.guardNotice)}${impactNotice}${recoveryWorklist ?? progress.steer() ?? ""}${verificationCadence.steer() ?? ""}`,
           });
         }
       } catch (error) {

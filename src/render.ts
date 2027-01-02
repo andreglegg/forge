@@ -10,8 +10,9 @@
  * no pty, no capture harness and no snapshot of terminal escape codes.
  */
 
+import type { AssistedAudit } from "./assisted-run.js";
 import { LOGO_COLUMNS, LOGO_TRUECOLOR } from "./logo.js";
-import type { Decision, RunEvent } from "./runtime.js";
+import type { Decision, RunEvent, RunState } from "./runtime.js";
 import type { Hunk } from "./workspace.js";
 
 /**
@@ -195,6 +196,14 @@ export function renderHeadless(event: RunEvent): string | null {
   switch (event.type) {
     case "run.started":
       return `task: ${event.task}`;
+    case "assisted.audit":
+      return event.audit.kind === "note"
+        ? `terminal-user note accepted after turn ${event.audit.afterTurn}`
+        : event.audit.kind === "finished"
+          ? `assisted terminal receipt: ${event.audit.outcome}`
+          : event.audit.kind === "context-reduced"
+            ? `assisted context: omitted ${event.audit.omitted.length} exact redundant failed attempt(s), ${event.audit.beforeBytes} → ${event.audit.afterBytes} bytes`
+            : null;
     case "turn.started":
       return `turn ${event.turn}`;
     case "action.proposed":
@@ -279,4 +288,163 @@ export function diffFrame(
 
 function firstLine(text: string): string {
   return text.split("\n")[0] ?? "";
+}
+
+/** Human-only closing receipt for ordinary headless workspace runs. The exit
+ * status, journal and configured gate are authoritative; never turn model
+ * prose, a journaled edit or a historical check into a new success verdict. */
+export function renderWorkspaceOutcome(
+  code: number,
+  state: Pick<RunState, "committed" | "cancelled" | "done" | "ok">,
+  verification: "not-recorded" | "pending" | "passed" | "failed",
+  lastCheckFailed: boolean,
+  finalizationFailed: boolean,
+  isolated: boolean,
+): string[] {
+  const completed = code === 0 && state.done && state.ok && !state.cancelled && !finalizationFailed;
+  const checked = completed && verification === "passed" && !lastCheckFailed;
+  const outcome = state.cancelled
+    ? "cancelled"
+    : finalizationFailed
+      ? "finalization failed"
+      : checked
+        ? "completed with configured checks"
+        : completed
+          ? "completed without configured check evidence"
+          : "incomplete";
+  const lines = [`Run outcome: ${outcome} (exit ${code})`];
+  if (checked) {
+    lines.push("  Configured checks: passed at run end (not a current-state guarantee).");
+  } else if (verification === "failed" || lastCheckFailed) {
+    lines.push("  Configured checks: last recorded check failed; no verified final state.");
+  } else if (verification === "passed" || verification === "pending") {
+    lines.push("  Configured checks: no confirmed final verification.");
+  } else {
+    lines.push("  Configured checks: no final verification evidence.");
+  }
+  const paths = new Set(state.committed.map((entry) => entry.path)).size;
+  lines.push(`  Recorded committed paths: ${paths} (not a fresh disk inspection).`);
+  if (isolated) {
+    lines.push(
+      "  Recorded paths refer to the isolated workspace; inspect the patch or promotion result above.",
+    );
+  }
+  if (finalizationFailed) {
+    lines.push(
+      "  Inspect the finalization result above before attempting promotion or publication again.",
+    );
+  } else if (state.cancelled) {
+    lines.push("  Review the current files before continuing.");
+  } else if (!completed) {
+    lines.push("  Review the recorded failure before starting a new task.");
+  } else if (!checked) {
+    lines.push("  Review the diff and run independent checks before relying on the result.");
+  } else {
+    lines.push("  Review the resulting diff before keeping changes.");
+  }
+  lines.push(
+    "  History: forge show <session ID below> (historical evidence, not current verification).",
+  );
+  return lines;
+}
+
+/** Render only finalized reviewed evidence, never model prose or a new verdict.
+ * The machine result and historical journal keep their existing shapes. */
+export function renderReviewedOutcome(
+  code: number,
+  state: Pick<RunState, "committed" | "cancelled" | "done" | "ok">,
+  worklist:
+    | {
+        current: boolean;
+        maxTurns: number;
+        steps: readonly { id: string; paths: readonly string[]; status: string }[];
+      }
+    | undefined,
+  assisted: AssistedAudit | undefined,
+  terminal: { confirmed: boolean; status: string } | undefined,
+  verification: "not-recorded" | "pending" | "passed" | "failed",
+  lastCheckFailed = false,
+): string[] {
+  if (worklist === undefined) return [];
+  const cancelled = state.cancelled || terminal?.status === "cancelled";
+  const stale = !worklist.current || terminal?.status === "stale";
+  const checked =
+    worklist.steps.length > 0 && worklist.steps.every((step) => step.status === "checked");
+  const verified =
+    code === 0 &&
+    state.ok &&
+    state.done &&
+    checked &&
+    !stale &&
+    !cancelled &&
+    verification === "passed" &&
+    (assisted === undefined || (assisted.kind === "finished" && assisted.outcome === "verified"));
+  const checkedIncomplete =
+    code !== 0 &&
+    terminal?.confirmed === true &&
+    terminal.status === "passed" &&
+    !state.done &&
+    (assisted === undefined ||
+      (assisted.kind === "finished" && assisted.outcome === "checked-incomplete")) &&
+    checked &&
+    !stale &&
+    !cancelled;
+  const outcome = cancelled
+    ? "cancelled"
+    : stale
+      ? "stale reviewed state"
+      : verified
+        ? "verified at run end"
+        : checkedIncomplete
+          ? "checks passed; model completion missing"
+          : "incomplete";
+  const lines = [
+    `Reviewed task: ${outcome} (exit ${code})`,
+    `  Reviewed state at run end: ${stale ? "changed / unverified" : "matched"}`,
+  ];
+  if (verified || checkedIncomplete)
+    lines.push("  Configured checks: passed at run end (not a current-state guarantee).");
+  else if (cancelled || stale) lines.push("  Configured checks: no verified final state.");
+  else if (verification === "failed" || terminal?.status === "failed" || lastCheckFailed)
+    lines.push("  Configured checks: last recorded verification failed; no verified final state.");
+  else if (verification === "not-recorded")
+    lines.push("  Configured checks: no current verification evidence.");
+  else lines.push("  Configured checks: no confirmed final verification.");
+  for (const step of worklist.steps) {
+    // IDs and paths come from the bounded reviewed manifest, not model prose.
+    lines.push(`  ${step.id}: ${stale ? "unverified" : step.status} — ${step.paths.join(", ")}`);
+  }
+  lines.push(`  Recorded committed paths: ${state.committed.length} (not a fresh disk inspection)`);
+  if (assisted?.kind === "finished") {
+    lines.push(
+      `  Assisted attempts: ${assisted.attempts}/${worklist.maxTurns}; notes: ${assisted.notes}; approvals: ${assisted.approvals}; denials: ${assisted.denials}; elapsed: ${(assisted.elapsedMs / 1000).toFixed(3)}s`,
+    );
+    // These are fixed runtime stop labels, not arbitrary exception or model text.
+    const stopLabels = new Set([
+      "cancelled",
+      "input closed",
+      "deadline reached",
+      "invalid terminal input limit",
+      "user stopped",
+      "journal write failed",
+      "stale or cancelled approval",
+      "terminal approval failed",
+      "context preparation failed",
+      "reviewed state changed while paused",
+      "reviewed state stale or cancelled before generation",
+    ]);
+    if (assisted.stopped !== null)
+      lines.push(
+        `  Terminal stop: ${stopLabels.has(assisted.stopped) ? assisted.stopped : "recorded stop"}`,
+      );
+  }
+  if (verified) lines.push("  Review the resulting diff before keeping changes.");
+  else
+    lines.push(
+      "  Review current files and configured checks before further work. This run cannot resume; any new run needs a fresh explicit review.",
+    );
+  lines.push(
+    "  History: forge show <session ID below> (historical evidence, not current verification).",
+  );
+  return lines;
 }

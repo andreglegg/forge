@@ -46,6 +46,19 @@ export class WorkspaceError extends Error {
   }
 }
 
+/** Internal evidence of a single anchored edit missing at the exact preview
+ * snapshot. It is never an authorization to normalize or execute the edit. */
+export class AnchorMissError extends WorkspaceError {
+  constructor(
+    message: string,
+    readonly relative: string,
+    readonly revision: string,
+  ) {
+    super(message);
+    this.name = "AnchorMissError";
+  }
+}
+
 /** sha256 of a file's bytes, or null if it does not exist. */
 export function revisionOf(file: string): string | null {
   try {
@@ -159,6 +172,8 @@ interface PreviewGuard {
 
 export interface Preview {
   readonly kind: "edit" | "delete" | "mkdir" | "move" | "copy";
+  /** Narrow text-protocol repair applied during exact preview. */
+  readonly repairNotice?: string;
   readonly path: string;
   readonly source?: string;
   readonly destination?: string;
@@ -532,8 +547,24 @@ export class Workspace {
       throw new WorkspaceError(`${relative} does not exist; use CREATE to add it`);
     }
     const beforeBytes = exists ? readFileSync(target) : null;
+    const baseRevision = beforeBytes === null ? null : revisionOfBytes(beforeBytes);
+    if (
+      proposal.baseRevision !== null &&
+      proposal.baseRevision !== undefined &&
+      proposal.baseRevision !== baseRevision
+    ) {
+      throw new WorkspaceError(
+        `the supplied base revision is stale for ${relative}. Read the file again before editing.`,
+      );
+    }
+    if (proposal.operations.some((operation) => operation.expectedMatches !== 1)) {
+      throw new WorkspaceError(
+        "each edit operation must expect exactly one match; use unique anchors.",
+      );
+    }
     const before = beforeBytes?.toString("utf8") ?? "";
     let after = before;
+    let repairNotice: string | undefined;
     for (const operation of proposal.operations) {
       // A wholesale replacement of a file the model has read. Same shape as a
       // creation -- only the new text, no quoted original -- which is why it
@@ -542,18 +573,47 @@ export class Workspace {
         after = operation.replace;
         continue;
       }
-      const found = countOf(after, operation.search);
-      if (found === 0) {
-        throw new WorkspaceError(
-          `the search text was not found in ${relative}. Read the file again and quote it exactly.${nearestAnchor(after, operation.search)}`,
+      let search = operation.search;
+      let replace = operation.replace;
+      let found = countOf(after, search);
+      // Raw exact text always wins, including genuinely indented code. Only
+      // a failed literal match can consider a wrapper evidenced by all three
+      // outer text markers, and never for a compound, creation or native edit.
+      if (
+        found === 0 &&
+        proposal.operations.length === 1 &&
+        operation.expectedMatches === 1 &&
+        operation.textMarkerIndent !== undefined
+      ) {
+        const normalized = normalizeMarkerWrappedEdit(
+          after,
+          search,
+          replace,
+          operation.textMarkerIndent,
         );
+        if (normalized !== null) {
+          ({ search, replace } = normalized);
+          found = 1;
+          repairNotice = `normalized ${operation.textMarkerIndent.length} spaces of text marker indentation; exact unique full-line match`;
+        }
+      }
+      if (found === 0) {
+        const message = `the search text was not found in ${relative}. Read the file again and quote it exactly.${nearestAnchor(after, operation.search)}`;
+        if (
+          beforeBytes !== null &&
+          proposal.operations.length === 1 &&
+          operation.expectedMatches === 1
+        ) {
+          throw new AnchorMissError(message, relative, revisionOfBytes(beforeBytes));
+        }
+        throw new WorkspaceError(message);
       }
       if (found !== operation.expectedMatches) {
         throw new WorkspaceError(
           `the search text appears ${found} times in ${relative}, expected ${operation.expectedMatches}. Include more surrounding lines so the anchor is unique.`,
         );
       }
-      after = after.replace(operation.search, () => operation.replace);
+      after = after.replace(search, () => replace);
     }
     if (after === before) {
       // A no-op edit is not progress, and counting it as progress is worse
@@ -566,7 +626,6 @@ export class Workspace {
       );
     }
     const hunks = diffLines(before, after);
-    const baseRevision = beforeBytes === null ? null : revisionOfBytes(beforeBytes);
     const afterRevision = revisionOfContent(after);
     const mode = exists ? portableMode(lstatSync(target).mode) : portableMode(0o644);
     const added = hunks.filter((h) => h.kind === "add").length;
@@ -585,6 +644,7 @@ export class Workspace {
     };
     return {
       kind: "edit",
+      ...(repairNotice === undefined ? {} : { repairNotice }),
       path: relative,
       create: proposal.create,
       // Hash the bytes already read rather than opening the file again. A
@@ -964,13 +1024,55 @@ export class Workspace {
   }
 }
 
+/** No approximate searching: remove the single evidenced framing prefix, then
+ * prove the resulting SEARCH appears literally once over whole LF lines. */
+function normalizeMarkerWrappedEdit(
+  file: string,
+  rawSearch: string,
+  rawReplace: string,
+  prefix: string,
+): { search: string; replace: string } | null {
+  if (
+    !/^ {1,8}$/.test(prefix) ||
+    file.includes("\r") ||
+    rawSearch.includes("\r") ||
+    rawReplace.includes("\r")
+  )
+    return null;
+  const strip = (text: string): string | null => {
+    const lines = text.split("\n");
+    if (lines.some((line) => line.length > 0 && !line.startsWith(prefix))) return null;
+    return lines.map((line) => (line.length === 0 ? line : line.slice(prefix.length))).join("\n");
+  };
+  const search = strip(rawSearch),
+    replace = strip(rawReplace);
+  if (
+    search === null ||
+    replace === null ||
+    search.split("\n").filter((line) => line.trim().length > 0).length < 2 ||
+    !search.split("\n")[0]?.trim() ||
+    !search.split("\n").at(-1)?.trim()
+  )
+    return null;
+  const index = file.indexOf(search);
+  if (
+    index < 0 ||
+    file.indexOf(search, index + 1) >= 0 ||
+    (index > 0 && file[index - 1] !== "\n") ||
+    (index + search.length < file.length && file[index + search.length] !== "\n")
+  )
+    return null;
+  return { search, replace };
+}
+
 function countOf(haystack: string, needle: string): number {
   if (!needle) return 0;
   let count = 0;
   let index = haystack.indexOf(needle);
   while (index >= 0) {
     count += 1;
-    index = haystack.indexOf(needle, index + needle.length);
+    // Even overlapping literal occurrences make the anchor ambiguous.
+    index = haystack.indexOf(needle, index + 1);
   }
   return count;
 }
