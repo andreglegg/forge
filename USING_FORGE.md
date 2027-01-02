@@ -151,6 +151,14 @@ or `FORGE_TPM` for a different tier; `--tpm 0` explicitly disables the inferred
 cap. Avoid an explicit large `maxTokens` on the free tier because the provider
 can count the reserved completion against TPM before generation starts.
 
+Use separate numeric values (`--context 4096 --max-tokens 256 --max-turns 3`).
+Forge rejects missing, duplicate, malformed, fractional integer and unsafe integer
+budgets rather than silently truncating them or using defaults. `--context 0`
+and `--max-tokens 0` retain automatic budget derivation, `--tpm 0` disables the
+inferred cap, `--max-turns` must be positive, and `--temperature` accepts decimal
+values from 0 to 2. A valid explicit `--tpm` overrides `FORGE_TPM`; an invalid
+used environment cap fails before the model endpoint is contacted. An invalid environment cap does not block offline history commands.
+
 `verify` is worth setting explicitly. Forge auto-detects npm, pnpm, Yarn, Bun,
 Python, Rust, and Go root checks; for JavaScript projects it prefers a root
 `check` script and falls back to `test`. Naming the commands still removes the

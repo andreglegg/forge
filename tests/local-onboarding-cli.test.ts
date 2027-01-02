@@ -398,3 +398,134 @@ describe("explicit setup option validation", () => {
     }
   });
 });
+
+describe("explicit model budget validation", () => {
+  test("invalid budget values never silently fall back or reach the endpoint", async () => {
+    const root = await repo();
+    let calls = 0;
+    const server = createServer((req, res) => {
+      calls++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        req.method === "GET"
+          ? JSON.stringify({ data: [{ id: "local-budget" }] })
+          : JSON.stringify({ choices: [{ message: { content: "OK" } }] }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (typeof address !== "object" || address === null) throw Error("no port");
+    vi.stubEnv("FORGE_URL", `http://127.0.0.1:${address.port}/v1`);
+    vi.stubEnv("FORGE_MODEL", "local-budget");
+    vi.stubEnv("FORGE_TPM", undefined);
+    try {
+      for (const flag of ["context", "max-tokens", "max-turns", "temperature", "tpm"]) {
+        for (const flags of [
+          [`--${flag}`],
+          [`--${flag}`, ""],
+          [`--${flag}=4`],
+          [`--${flag}`, "4", `--${flag}`, "5"],
+          [`--${flag}`, "4oops"],
+          [`--${flag}`, "-1"],
+          [`--${flag}`, "Infinity"],
+        ]) {
+          const result = await cli(["doctor", ...flags], root);
+          expect(result.code, flags.join(" ")).toBe(2);
+          expect(result.err).toContain(`--${flag}`);
+          expect(calls).toBe(0);
+        }
+      }
+      for (const flags of [
+        ["--context", "4096.5"],
+        ["--max-tokens", "5e2"],
+        ["--max-turns", "0"],
+        ["--max-turns", "9007199254740993"],
+        ["--tpm", "0.5"],
+        ["--temperature", "2.1"],
+        ["--temperature", "0x1"],
+      ]) {
+        const result = await cli(["config", ...flags], root);
+        expect(result.code, flags.join(" ")).toBe(2);
+        expect(result.err).toContain(flags[0]);
+        expect(calls).toBe(0);
+      }
+      for (const args of [
+        ["run", "Inspect note.txt", "--max-turns", "0"],
+        ["plan", "Inspect note.txt", "--max-tokens=256"],
+      ]) {
+        const result = await cli(args, root);
+        expect(result.code, args.join(" ")).toBe(2);
+        expect(result.err).toMatch(/--(context|max-tokens|max-turns)/);
+        expect(calls).toBe(0);
+      }
+      const serveErrors: string[] = [];
+      expect(
+        await main(["serve", "--repo", root, "--context", "junk"], {
+          out: () => undefined,
+          err: (line) => serveErrors.push(line),
+        }),
+      ).toBe(2);
+      expect(serveErrors.join("\n")).toContain("--context");
+      expect(calls).toBe(0);
+      vi.stubEnv("FORGE_TPM", "1000junk");
+      const invalidEnv = await cli(["doctor"], root);
+      expect(invalidEnv.code).toBe(2);
+      expect(invalidEnv.err).toContain("FORGE_TPM");
+      expect(calls).toBe(0);
+      const explicit = await cli(
+        [
+          "config",
+          "--tpm",
+          "0",
+          "--context",
+          "0",
+          "--max-tokens",
+          "0",
+          "--max-turns",
+          "1",
+          "--temperature",
+          "0",
+        ],
+        root,
+      );
+      expect(explicit.code, explicit.err).toBe(0);
+      expect(JSON.parse(explicit.out).provider).toMatchObject({
+        tokensPerMinute: 0,
+        contextWindow: 0,
+        maxTokens: 0,
+        maxTurns: 1,
+        temperature: 0,
+      });
+      vi.stubEnv("FORGE_TPM", "8000");
+      const valid = await cli(
+        [
+          "config",
+          "--context",
+          "4096",
+          "--max-tokens",
+          "256",
+          "--max-turns",
+          "3",
+          "--temperature",
+          ".25",
+        ],
+        root,
+      );
+      expect(valid.code, valid.err).toBe(0);
+      expect(JSON.parse(valid.out).provider).toMatchObject({
+        tokensPerMinute: 8000,
+        contextWindow: 4096,
+        maxTokens: 256,
+        maxTurns: 3,
+        temperature: 0.25,
+      });
+      expect(calls).toBe(0);
+      expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("old\n");
+      expect(existsSync(path.join(root, "forge.json"))).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});

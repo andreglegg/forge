@@ -446,6 +446,51 @@ function selectorFlagError(argv: readonly string[]): string | null {
   return null;
 }
 
+/** Explicit resource limits must never be truncated or replaced by defaults. */
+function budgetFlagError(argv: readonly string[], usesProviderBudget: boolean): string | null {
+  const budgets = new Set(["context", "max-tokens", "max-turns", "temperature", "tpm"]);
+  const seen = new Set<string>();
+  const unsignedInteger = (value: string): boolean =>
+    /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value));
+  const valid = (name: string, value: string): boolean => {
+    if (name === "temperature") {
+      // Decimal (including conventional scientific notation), not Number's
+      // implicit empty/hex/binary conversions or non-finite values.
+      return (
+        /^\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(value) &&
+        Number.isFinite(Number(value)) &&
+        Number(value) >= 0 &&
+        Number(value) <= 2
+      );
+    }
+    return unsignedInteger(value) && (name !== "max-turns" || Number(value) > 0);
+  };
+  for (const [index, token] of argv.entries()) {
+    if (!token.startsWith("--")) continue;
+    const flag = token.slice(2);
+    const name = flag.split("=", 1)[0] ?? "";
+    if (!budgets.has(name)) continue;
+    if (flag !== name) return `--${name} needs a separate value (use --${name} <number>).`;
+    if (seen.has(name)) return `--${name} may only be specified once.`;
+    seen.add(name);
+    const next = argv[index + 1];
+    if (next === undefined || !valid(name, next)) {
+      const range =
+        name === "temperature"
+          ? "a decimal number from 0 to 2"
+          : name === "max-turns"
+            ? "a positive safe integer"
+            : "a nonnegative safe integer";
+      return `--${name} needs ${range}.`;
+    }
+  }
+  // A valid explicit CLI cap overrides the environment, including zero.
+  const envTpm = process.env["FORGE_TPM"];
+  if (usesProviderBudget && !seen.has("tpm") && envTpm !== undefined && !unsignedInteger(envTpm))
+    return "FORGE_TPM needs a nonnegative safe integer (0 disables the cap).";
+  return null;
+}
+
 /**
  * The stable half of the prompt: the protocol and the rules, and nothing that
  * depends on the task.
@@ -1490,6 +1535,14 @@ export async function main(
     command === "config" ||
     command === "profiles" ||
     command === "doctor";
+  const budgetError = budgetFlagError(
+    argv,
+    !offline || command === "config" || command === "doctor",
+  );
+  if (budgetError !== null) {
+    io.err(budgetError);
+    return 2;
+  }
   const projectResult = readProjectConfig(root);
   if (nativeProbeRequested && projectResult.errors.length > 0) {
     io.err("Invalid forge.json; fix the project configuration before native probing.");
