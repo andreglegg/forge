@@ -335,6 +335,21 @@ deciding *what* to build. Do not assume it transfers.
    completion gate re-runs a passing suite to confirm it (`bench/PROJECT_TRIAL.md`),
    but your suite is yours.
 
+An anchored text edit requires the literal SEARCH to appear exactly once.
+A literal miss may recover only when all three outer text edit markers carry
+the same one-to-eight ASCII-space prefix. Remove that single prefix from both
+bodies, preserving relative indentation; require an exact, unique multi-line
+SEARCH at complete LF line boundaries. Raw literal matches take precedence.
+Mixed markers, CRLF, partial, ambiguous, nested marker, native and creation or
+rewrite cases do not use this fallback. The repair and actual diff remain in
+the normal approval/audit path and do not bypass verification.
+
+Native edit arguments cannot request a direct rewrite or a text-marker repair.
+A supplied base revision must match the exact current file bytes; every edit
+operation must specify one match, including overlapping occurrences. A guarded
+complete-file replacement after reading the current file still uses the normal
+approval path. Prose accompanying a failed call is not a completed task.
+
 A successful `forge plan` or `forge run --read-only` is an analysis result, not
 a verified code change. Its final JSON identifies the selected `mode` and
 `verification: {"status":"not-run","reason":"analysis-only mode"}`. Forge does
