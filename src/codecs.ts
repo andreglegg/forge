@@ -18,6 +18,7 @@
 import {
   type ActionProposal,
   ActionProposal as ActionProposalSchema,
+  NativeEditArguments,
   type TurnIntent,
   toolNamed,
 } from "./protocol.js";
@@ -98,6 +99,12 @@ export class TextCodec implements Codec {
   private creating = false;
   private search: string[] = [];
   private replace: string[] = [];
+  private markerIndent: string | null = null;
+
+  /** Only explicit, small ASCII-space wrappers, not arbitrary whitespace. */
+  private outerIndent(raw: string): string | null {
+    return /^( {1,8})(?=[<>=])/.exec(raw)?.[1] ?? null;
+  }
 
   feed(chunk: string): ActionProposal[] {
     this.buffer += chunk;
@@ -154,6 +161,7 @@ export class TextCodec implements Codec {
     // apply an edit built from the first half and damage the file.
     if (this.section === "search") {
       if (SEARCH_MARKER.test(trimmed)) {
+        this.markerIndent = null; // nested literal marker context is never normalized
         this.depth += 1;
         this.search.push(raw);
         return null;
@@ -166,6 +174,7 @@ export class TextCodec implements Codec {
         return null;
       }
       if (DIVIDER_MARKER.test(trimmed)) {
+        if (this.outerIndent(raw) !== this.markerIndent) this.markerIndent = null;
         this.section = "replace";
         return null;
       }
@@ -174,6 +183,7 @@ export class TextCodec implements Codec {
     }
     if (this.section === "replace") {
       if (SEARCH_MARKER.test(trimmed)) {
+        this.markerIndent = null; // nested literal marker context is never normalized
         this.depth += 1;
         this.replace.push(raw);
         return null;
@@ -186,6 +196,7 @@ export class TextCodec implements Codec {
         return null;
       }
       if (REPLACE_MARKER.test(trimmed)) {
+        if (this.outerIndent(raw) !== this.markerIndent) this.markerIndent = null;
         return this.closeBlock();
       }
       this.replace.push(raw);
@@ -208,6 +219,7 @@ export class TextCodec implements Codec {
         return null;
       }
       this.section = "search";
+      this.markerIndent = this.outerIndent(raw);
       this.search = [];
       this.replace = [];
       this.depth = 0;
@@ -335,6 +347,8 @@ export class TextCodec implements Codec {
     const replace = this.replace.join("\n");
     const path = this.path;
     const create = this.creating || search.trim() === "";
+    const textMarkerIndent = this.markerIndent;
+    this.markerIndent = null;
     this.section = "none";
     this.path = "";
     this.creating = false;
@@ -343,7 +357,9 @@ export class TextCodec implements Codec {
       kind: "edit",
       path,
       create,
-      operations: [{ search, replace }],
+      operations: [
+        { search, replace, ...(!create && textMarkerIndent !== null ? { textMarkerIndent } : {}) },
+      ],
     });
     if (!candidate.success) {
       this.repairs.add("invalid_edit_block");
@@ -447,12 +463,15 @@ export class NativeCodec {
   private readonly repairs = new Set<string>();
   private prose = "";
   private final: string | null = null;
+  private attemptedCall = false;
 
   feed(delta: NativeDelta): ActionProposal[] {
     if (delta.text !== undefined) {
       this.prose += delta.text;
     }
     if (delta.call !== undefined) {
+      this.attemptedCall = true;
+      this.final = null;
       const existing = this.pending.get(delta.call.id);
       if (existing === undefined) {
         this.pending.set(delta.call.id, {
@@ -499,7 +518,7 @@ export class NativeCodec {
       }
     }
     this.order.length = 0;
-    if (this.final === null && emitted.length === 0 && this.prose.trim()) {
+    if (this.final === null && !this.attemptedCall && this.prose.trim()) {
       // A native model that stops calling tools and just talks is finished.
       this.final = this.prose.trim();
     }
@@ -518,12 +537,12 @@ export class NativeCodec {
     // same EditProposal the text codec builds. This is the whole point of the
     // boundary: one shape, two spellings.
     if (name === "edit") {
-      const parsed = ActionProposalSchema.safeParse({ kind: "edit", ...(args as object) });
+      const parsed = NativeEditArguments.safeParse(args);
       if (!parsed.success) {
         this.repairs.add("invalid_native_edit");
         return null;
       }
-      return parsed.data;
+      return { kind: "edit", ...parsed.data, rewrite: false };
     }
     const tool = toolNamed(name);
     if (tool === undefined) {
