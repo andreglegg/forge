@@ -15,7 +15,7 @@
  * Each test here is one of those observations.
  */
 
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -331,4 +331,202 @@ describe("a mis-quoted anchor", () => {
       expect((error as Error).message).not.toContain("closest text");
     }
   });
+});
+
+describe("previous-turn read evidence", () => {
+  const read = { kind: "call" as const, tool: "read", arguments: { path: "note.txt" } };
+  const edit = {
+    kind: "edit" as const,
+    path: "note.txt",
+    create: false,
+    rewrite: false,
+    baseRevision: null,
+    operations: [{ search: "hello", replace: "goodbye", expectedMatches: 1 }],
+  };
+  test.each(["complete", "partial", "stale", "unseen", "create", "rewrite"] as const)(
+    "same reply read and edit with %s prior observation",
+    async (scenario) => {
+      const root = await repository();
+      const file = path.join(root, "note.txt");
+      writeFileSync(file, "hello\n");
+      const workspace = new Workspace(root);
+      const run = new Run(
+        { workspace, runTool: async () => ({ ok: true, output: "hello" }) },
+        true,
+      );
+      run.start("edit note");
+      if (scenario !== "unseen") {
+        await run.submit({
+          text: "",
+          proposals: [
+            scenario === "partial"
+              ? { ...read, arguments: { path: "note.txt", start: 1, end: 1 } }
+              : read,
+          ],
+          final: null,
+        });
+      }
+      if (scenario === "stale") writeFileSync(file, "hello\nchanged\n");
+      // Use another successful observation, even if a redundant read is denied.
+      const other = { kind: "call" as const, tool: "list", arguments: { path: "." } };
+      const proposal =
+        scenario === "create"
+          ? { ...edit, create: true }
+          : scenario === "rewrite"
+            ? { ...edit, rewrite: true }
+            : edit;
+      const result = await run.submit({
+        text: "",
+        proposals: [other, read, proposal],
+        final: null,
+      });
+      expect(result.results[2]?.ok).toBe(scenario === "complete");
+      expect(readFileSync(file, "utf8")).toBe(
+        scenario === "complete"
+          ? "goodbye\n"
+          : scenario === "stale"
+            ? "hello\nchanged\n"
+            : "hello\n",
+      );
+      if (scenario !== "complete")
+        expect(result.results[2]?.output).toContain("same reply as a read");
+    },
+  );
+  test("the exact read+edit retry advances on the second reply", async () => {
+    const root = await repository();
+    writeFileSync(path.join(root, "note.txt"), "hello\n");
+    const run = new Run(
+      { workspace: new Workspace(root), runTool: async () => ({ ok: true, output: "hello" }) },
+      true,
+    );
+    run.start("edit note");
+    const turn = { text: "", proposals: [read, edit], final: null };
+    const first = await run.submit(turn);
+    expect(first.results[1]?.output).toContain("same reply as a read");
+    const second = await run.submit(turn);
+    expect(second.results.map((r) => r.ok)).toEqual([true, true]);
+    expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("goodbye\n");
+  });
+  test("a read whose bytes changed while the tool ran supplies no complete evidence", async () => {
+    const root = await repository();
+    const file = path.join(root, "note.txt");
+    writeFileSync(file, "hello\n");
+    let mutate = true;
+    const run = new Run(
+      {
+        workspace: new Workspace(root),
+        runTool: async () => {
+          if (mutate) {
+            writeFileSync(file, "hello\nchanged\n");
+            mutate = false;
+          }
+          return { ok: true, output: "hello" };
+        },
+      },
+      true,
+    );
+    run.start("edit note");
+    await run.submit({ text: "", proposals: [read], final: null });
+    const next = await run.submit({ text: "", proposals: [read, edit], final: null });
+    expect(next.results[1]?.output).toContain("same reply as a read");
+    expect(readFileSync(file, "utf8")).toBe("hello\nchanged\n");
+  });
+  test("prior evidence cannot authorize a protected or denied edit", async () => {
+    const root = await repository();
+    writeFileSync(path.join(root, "note.txt"), "hello\n");
+    const run = new Run(
+      {
+        workspace: new Workspace(root),
+        authorize: (p) => (p.kind === "edit" ? "read-only mode forbids edits" : null),
+        runTool: async () => ({ ok: true, output: "hello" }),
+      },
+      true,
+    );
+    run.start("inspect only");
+    await run.submit({ text: "", proposals: [read], final: null });
+    const result = await run.submit({
+      text: "",
+      proposals: [{ kind: "call", tool: "list", arguments: { path: "." } }, read, edit],
+      final: null,
+    });
+    expect(result.results[2]?.output).toContain("read-only mode forbids edits");
+    expect(readFileSync(path.join(root, "note.txt"), "utf8")).toBe("hello\n");
+  });
+});
+
+describe("nested static imports before approval", () => {
+  test.each([
+    [
+      "nested",
+      "function receipt() {\n  import { rate } from './rates.mjs';\n  return rate();\n}\n",
+      false,
+    ],
+    [
+      "top-level",
+      "import { rate } from './rates.mjs';\nfunction receipt() { return rate(); }\n",
+      true,
+    ],
+    ["dynamic", "function receipt() { return import('./rates.mjs'); }\n", true],
+    ["string", "function receipt() { return \"import x from 'y'\"; }\n", true],
+  ] as const)("checks %s without running source", async (_kind, after, allowed) => {
+    const root = await repository();
+    const file = path.join(root, "receipt.mjs");
+    const before = "function receipt() { return 1; }\n";
+    writeFileSync(file, before);
+    const run = new Run(
+      { workspace: new Workspace(root), runTool: async () => ({ ok: true, output: "" }) },
+      true,
+    );
+    run.start("edit receipt");
+    const result = await run.submit({
+      text: "",
+      final: null,
+      proposals: [
+        {
+          kind: "edit",
+          path: "receipt.mjs",
+          create: false,
+          rewrite: false,
+          baseRevision: null,
+          operations: [{ search: before, replace: after, expectedMatches: 1 }],
+        },
+      ],
+    });
+    expect(result.results[0]?.ok).toBe(allowed);
+    expect(readFileSync(file, "utf8")).toBe(allowed ? after : before);
+    if (!allowed) {
+      expect(result.results[0]?.output).toContain("static import");
+      expect(result.results[0]?.output).toContain("top level");
+      expect(run.snapshot().committed).toHaveLength(0);
+    }
+  });
+});
+
+test("a pre-existing nested import remains repairable", async () => {
+  const root = await repository();
+  const file = path.join(root, "receipt.mjs");
+  const before = "function receipt() { import { rate } from './rates.mjs'; return rate(); }\n";
+  const after = "import { rate } from './rates.mjs';\nfunction receipt() { return rate(); }\n";
+  writeFileSync(file, before);
+  const run = new Run(
+    { workspace: new Workspace(root), runTool: async () => ({ ok: true, output: "" }) },
+    true,
+  );
+  run.start("fix receipt");
+  const result = await run.submit({
+    text: "",
+    final: null,
+    proposals: [
+      {
+        kind: "edit",
+        path: "receipt.mjs",
+        create: false,
+        rewrite: false,
+        baseRevision: null,
+        operations: [{ search: before, replace: after, expectedMatches: 1 }],
+      },
+    ],
+  });
+  expect(result.results[0]?.ok).toBe(true);
+  expect(readFileSync(file, "utf8")).toBe(after);
 });

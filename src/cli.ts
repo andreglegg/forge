@@ -395,11 +395,21 @@ function parseArgs(argv: readonly string[]): {
  */
 function selectorFlagError(argv: readonly string[]): string | null {
   const selectors = new Set(["url", "model", "profile", "api-key-env", "repo", "mode"]);
+  const aliases = new Set(["read-only", "plan"]);
   const seen = new Set<string>();
   for (const [index, token] of argv.entries()) {
     if (!token.startsWith("--")) continue;
     const flag = token.slice(2);
     const name = flag.split("=", 1)[0] ?? "";
+    if (aliases.has(name)) {
+      if (seen.has(name)) return `--${name} may only be specified once.`;
+      seen.add(name);
+      const next = argv[index + 1];
+      if (flag !== name || (next !== undefined && !next.startsWith("--"))) {
+        return `--${name} is a standalone flag and does not take a value.`;
+      }
+      continue;
+    }
     if (!selectors.has(name)) continue;
     if (flag !== name) return `--${name} needs a separate value (use --${name} <value>).`;
     if (seen.has(name)) return `--${name} may only be specified once.`;
