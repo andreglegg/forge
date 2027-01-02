@@ -317,15 +317,54 @@ export interface ProjectInitialization {
   readonly config: ProjectConfig;
 }
 
-export function initializeProject(root: string): ProjectInitialization {
+/** Explicit initialization settings only; never persist inherited environment or keys. */
+export type ProjectInitializationSettings = Pick<ProjectConfig, "url" | "model" | "apiKeyEnv">;
+
+export function initializeProject(
+  root: string,
+  settings: ProjectInitializationSettings = {},
+): ProjectInitialization {
+  if (settings.url !== undefined) {
+    let endpoint: URL;
+    try {
+      endpoint = new URL(settings.url);
+    } catch {
+      throw new Error("--url must be an HTTP(S) endpoint URL");
+    }
+    if (
+      !["http:", "https:"].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    ) {
+      throw new Error(
+        "--url must be HTTP(S), with no credentials, query or fragment. Configure an API key environment variable instead.",
+      );
+    }
+    settings = { ...settings, url: endpoint.href.replace(/\/+$/, "") };
+  }
+  if (settings.model !== undefined && settings.model.trim().length === 0)
+    throw new Error("--model needs a nonempty model ID");
+  if (settings.apiKeyEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(settings.apiKeyEnv))
+    throw new Error("--api-key-env needs an environment variable name (not a secret value)");
   const file = path.join(root, "forge.json");
   if (existsSync(file)) {
     const existing = readProjectConfig(root);
     if (existing.errors.length > 0) throw new Error(existing.errors.join("\n"));
+    if (
+      Object.entries(settings).some(
+        ([key, value]) => existing.config[key as keyof ProjectInitializationSettings] !== value,
+      )
+    ) {
+      throw new Error(
+        "forge.json already exists; requested settings were not saved. Edit it or use a named profile. The file was left unchanged.",
+      );
+    }
     return { created: false, file, config: existing.config };
   }
   const verify = detectCommands(root);
-  const config: ProjectConfig = verify.length === 0 ? {} : { verify };
+  const config: ProjectConfig = { ...settings, ...(verify.length === 0 ? {} : { verify }) };
   writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
   return { created: true, file, config };
 }

@@ -25,6 +25,42 @@ export FORGE_MODEL=qwen3-coder-30b-a3b-instruct-q4_k_m
 forge doctor                                    # models, active runtime, verifier
 ```
 
+For a fresh project, save an explicit local endpoint once rather than passing
+it on every run:
+
+```sh
+# Example: a running Ollama server; use your server's actual /v1 URL
+forge init --url http://127.0.0.1:11434/v1
+forge doctor --catalog-only  # GET model list only; does not check generation
+forge doctor                 # checks a minimal completion as well
+forge                        # uses the saved endpoint
+```
+
+LM Studio and llama.cpp can use their own configured port in the same command.
+Omit `--model` to auto-select only when the endpoint advertises exactly
+one distinct usable model ID. If several models are available (including
+local and potentially cloud-routed models), Forge stops with a list and a
+model-selection hint rather than calling the first one. `forge doctor --catalog-only --json`
+still returns the entire usable ID list with no generation; exit 2 means
+a model must be selected before coding. Explicitly choose one with
+`forge doctor --model <id>`, then pin it in a new `forge.json` or an existing
+profile, or pass that option on every run. A loopback endpoint alone does
+not prove a model runs locally; check its model and runtime configuration.
+Use separate values (for example, `--model coder:7b`, not
+`--model=coder:7b`). Explicit provider, profile, repository and mode selection
+options require a nonblank value and may only appear once. Invalid selection
+syntax exits 2 before provider discovery or generation rather than inheriting
+an unintended endpoint, model, repository or permission mode.
+Set `--api-key-env NAME` only if the server needs a credential; never
+pass the secret itself. Init is offline and only saves explicit flags (not
+inherited environment variables, default model names, or keys). Existing
+`forge.json` files are not overwritten; conflicting init settings return an
+error. To change an existing project, edit its config or select a profile.
+Doctor shows advertised IDs and context where available. An HTTP-200 error
+or empty, whitespace-only or malformed completion is not reported as a healthy runtime. A nonblank reasoning-only first token confirms generation, not tool/protocol competence. A catalog
+check is deliberately not proof that a model can generate. No endpoint scans,
+model downloads, server installations, or cloud fallback are performed.
+
 Per-project, commit a `forge.json` at the repo root. Named profiles let one
 project switch between local models without repeating fragile flags:
 
@@ -99,6 +135,14 @@ and retries one HTTP 429 after the provider's advertised reset. Use `--tpm <n>`
 or `FORGE_TPM` for a different tier; `--tpm 0` explicitly disables the inferred
 cap. Avoid an explicit large `maxTokens` on the free tier because the provider
 can count the reserved completion against TPM before generation starts.
+
+Use separate numeric values (`--context 4096 --max-tokens 256 --max-turns 3`).
+Forge rejects missing, duplicate, malformed, fractional integer and unsafe integer
+budgets rather than silently truncating them or using defaults. `--context 0`
+and `--max-tokens 0` retain automatic budget derivation, `--tpm 0` disables the
+inferred cap, `--max-turns` must be positive, and `--temperature` accepts decimal
+values from 0 to 2. A valid explicit `--tpm` overrides `FORGE_TPM`; an invalid
+used environment cap fails before the model endpoint is contacted. An invalid environment cap does not block offline history commands.
 
 `verify` is worth setting explicitly. Forge auto-detects npm, pnpm, Yarn, Bun,
 Python, Rust, and Go root checks; for JavaScript projects it prefers a root
